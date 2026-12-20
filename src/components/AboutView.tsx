@@ -3,11 +3,16 @@ import {
   Cpu,
   Globe,
   Lock,
+  Moon,
   Scale,
   ShieldCheck,
   Sparkles,
+  Sun,
   Terminal,
+  UserCheck,
 } from 'lucide-react';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
 import type { HealthResponse, Language } from '../types';
 
 interface AboutViewProps {
@@ -25,6 +30,9 @@ export function AboutView({
   reducedMotion,
   onToggleReducedMotion,
 }: AboutViewProps) {
+  const { theme, setTheme } = useTheme();
+  const { user, configured: firebaseReady, signInWithGoogle, signOut, error: authError } = useAuth();
+
   const integrations = [
     {
       name: 'Google Gemini (LLM, Vision & Chat)',
@@ -32,27 +40,31 @@ export function AboutView({
       status: health?.ai?.geminiConfigured
         ? `Connected (${health.ai.model})`
         : 'Not configured — Local rule engine active',
-      envVar: 'GEMINI_API_KEY',
+      envVar: 'GEMINI_API_KEY + GEMINI_MODEL',
     },
     {
       name: 'Tavily Official-Domain Web Search',
       ready: Boolean(health?.search?.liveWebConfigured),
       status: health?.search?.liveWebConfigured
-        ? 'Connected (official .gov.in domains only)'
-        : 'Optional — Curated 17-portal registry active',
-      envVar: 'SEARCH_API_KEY',
+        ? `Connected via ${health.search.envVarDetected || 'server secret'} (official domains)`
+        : 'Not configured — Curated 17-portal registry active',
+      envVar: 'TAVILY_API_KEY or SEARCH_API_KEY',
+    },
+    {
+      name: 'Firebase Google Authentication',
+      ready: firebaseReady,
+      status: firebaseReady
+        ? user
+          ? `Signed in as ${user.email || user.displayName}`
+          : 'Configured — Ready for Google sign-in'
+        : 'Not configured — Set VITE_FIREBASE_* build variables',
+      envVar: 'VITE_FIREBASE_API_KEY, AUTH_DOMAIN, PROJECT_ID, APP_ID',
     },
     {
       name: 'Interactive Civic Map (Leaflet + OSM)',
       ready: true,
       status: 'Active (OpenStreetMap, zero API key required)',
       envVar: 'None required',
-    },
-    {
-      name: 'Personal Report Storage',
-      ready: true,
-      status: 'Local atomic JSON file (browser fallback if API unreachable)',
-      envVar: 'REPORTS_DB_PATH (optional)',
     },
   ];
 
@@ -69,48 +81,89 @@ export function AboutView({
       </div>
 
       {/* Preferences Row */}
-      <section className="grid gap-4 md:grid-cols-2">
+      <section className="grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-bold text-[#0c2340]">
-            <Globe className="h-4 w-4 text-[#0d6e66]" />
-            Interface & AI Language
+            {theme === 'dark' ? (
+              <Moon className="h-4 w-4 text-amber-400" />
+            ) : (
+              <Sun className="h-4 w-4 text-[#0d6e66]" />
+            )}
+            Appearance (Theme)
           </div>
           <p className="text-xs text-slate-600">
-            Changing language updates navigation, guidance, and drafts without losing what you have
-            already typed. Official portal names and URLs are preserved verbatim.
+            Persists across refreshes and follows your system theme by default.
           </p>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { code: 'en', label: 'English' },
-                { code: 'hi', label: 'हिन्दी (Hindi)' },
-                { code: 'bn', label: 'বাংলা (Bengali)' },
-              ] as Array<{ code: Language; label: string }>
-            ).map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => onChangeLanguage(opt.code)}
-                className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                  language === opt.code
-                    ? 'border-[#0c2340] bg-[#0c2340] text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              className={`flex-1 rounded-lg border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                theme === 'light'
+                  ? 'border-[#0c2340] bg-[#0c2340] text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Light
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              className={`flex-1 rounded-lg border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                theme === 'dark'
+                  ? 'border-[#0d6e66] bg-[#0d6e66] text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Dark
+            </button>
           </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-bold text-[#0c2340]">
+            <UserCheck className="h-4 w-4 text-[#0d6e66]" />
+            Account (Firebase Google)
+          </div>
+          {user ? (
+            <div className="space-y-2 text-xs">
+              <div className="font-semibold text-[#0c2340]">{user.displayName || 'Signed in'}</div>
+              <div className="text-slate-600 truncate">{user.email}</div>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+              >
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-xs text-slate-600">
+                {firebaseReady
+                  ? 'Sign in with your Google account using Firebase Authentication.'
+                  : 'Set VITE_FIREBASE_* variables to enable Google sign-in.'}
+              </p>
+              <button
+                type="button"
+                onClick={signInWithGoogle}
+                className="rounded-lg bg-[#0c2340] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0d6e66] cursor-pointer"
+              >
+                Continue with Google
+              </button>
+              {authError && <p className="text-[11px] text-amber-900">{authError}</p>}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#0c2340]">
             <Sparkles className="h-4 w-4 text-[#0d6e66]" />
-            Background Motion Accessibility
+            Background Motion
           </div>
           <p className="text-xs text-slate-600">
-            CivicLens AI automatically obeys your OS <code className="font-mono">prefers-reduced-motion</code>{' '}
-            setting and pauses when the tab is hidden. You can also pause background motion here.
+            Obeys <code className="font-mono">prefers-reduced-motion</code> and pauses when the tab
+            is hidden.
           </p>
           <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-slate-800 cursor-pointer">
             <input
@@ -119,8 +172,40 @@ export function AboutView({
               onChange={(e) => onToggleReducedMotion(e.target.checked)}
               className="h-4 w-4 rounded border-slate-300 accent-[#0d6e66]"
             />
-            Pause ambient background motion
+            Pause animated background
           </label>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+        <div className="flex items-center gap-2 text-sm font-bold text-[#0c2340]">
+          <Globe className="h-4 w-4 text-[#0d6e66]" />
+          Interface & AI Language
+        </div>
+        <p className="text-xs text-slate-600">
+          Changing language preserves entered text and official portal names/URLs.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { code: 'en', label: 'English' },
+              { code: 'hi', label: 'हिन्दी (Hindi)' },
+              { code: 'bn', label: 'বাংলা (Bengali)' },
+            ] as Array<{ code: Language; label: string }>
+          ).map((opt) => (
+            <button
+              key={opt.code}
+              type="button"
+              onClick={() => onChangeLanguage(opt.code)}
+              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                language === opt.code
+                  ? 'border-[#0c2340] bg-[#0c2340] text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </section>
 

@@ -16,15 +16,16 @@ Citizens often struggle with confusing government terminology, unclear municipal
 
 | Module | What It Does |
 | :--- | :--- |
-| **Civic Assistant** | Natural-language intake (English, Hindi, Bengali), intent detection (`civic_complaint`, `service_navigation`, `scheme_discovery`, `general_info`), Action Readiness Check, clarifying questions for vague queries, and contextual follow-up chat (`POST /api/civic/chat`). |
+| **Civic Assistant** | Natural-language intake (English, Hindi, Bengali), intent detection, Action Readiness Check, clarifying questions, contextual follow-up chat (`POST /api/civic/chat`), and unified **Tavily → Gemini** sourced research workflow. |
 | **Verified Source Registry** | Curated collection of **17 verified official portals** including KMC (`kmc.wb.gov.in`), Salt Lake Sector V / **NDITA** (`ndita.org`), Bidhannagar / **BMC** (`bmcwbgov.in`), WB CMO, WB e-District, Banglarbhumi, Swasthya Sathi, Lakshmir Bhandar, Kanyashree, WB Student Credit Card, WBSEDCL, myScheme, UMANG, CPGRAMS, and RTI Online. |
-| **Optional Live Official-Domain Search** | Server-side **Tavily** search (`GET /api/civic/search-live`) restricted strictly to official domains (`gov.in`, `wb.gov.in`, `kmcgov.in`, `kmc.wb.gov.in`, `ndita.org`, `bmcwbgov.in`, `wbsedcl.in`, `nic.in`). Disabled transparently when `SEARCH_API_KEY` is not set. |
+| **Live Tavily Official-Domain Search** | Server-side **Tavily** search (`Authorization: Bearer` header, supports `TAVILY_API_KEY` or `SEARCH_API_KEY`) restricted to official domains (`gov.in`, `wb.gov.in`, `kmcgov.in`, `ndita.org`, `bmcwbgov.in`, `wbsedcl.in`, `nic.in`). Preserves live results even if Gemini fails. |
+| **Firebase Google Sign-In** | Official Firebase Web SDK (`firebase/auth`) with Google sign-in (popup on desktop, redirect fallback on mobile), persistent auth listener, signed-in profile menu, sign-out, and graceful error handling. |
 | **Interactive Civic Map** | Open-source **Leaflet + OpenStreetMap** map (no API key required) showing verified headquarters for **KMC**, **NDITA**, and **BMC**, plus click-to-estimate Greater Kolkata jurisdiction routing. |
 | **Document & Photo Explainer** | Memory-only upload validation (5 MB cap; JPEG, PNG, WEBP, PDF, TXT, CSV). Separates visibly extracted facts, dates, actions, required documents, and plain-language civic terms from AI interpretation. |
 | **Complaint & Document Generator** | Generates editable drafts across **6 types** (`Civic Complaint`, `Public-Service Enquiry`, `Application Cover Letter`, `Request for Clarification`, `Structured Issue Summary`, `Action Checklist`) and **4 tones** (`Formal`, `Concise`, `Polite & Urgent`, `Plain & Simple`), highlighting `[PLACEHOLDER]` fields with Copy, `.TXT`, and Print/PDF export. |
-| **Personal Report History** | Saves drafts and status updates. Uses local server JSON storage in Express mode, and cleanly falls back to browser `localStorage` on stateless Cloudflare Pages deployments (clearly labeled as local-only). |
+| **Personal Report History** | Saves drafts and status updates. Uses local server JSON storage in Express mode, and cleanly falls back to browser `localStorage` on stateless Cloudflare deployments (clearly labeled as local-only). |
+| **Dark / Light Theme & Backdrop** | Coherent light and dark themes with anti-flash loading, system-preference default, `localStorage` persistence, and a restored animated SVG/CSS civic topographic background (`z-0`) respecting `prefers-reduced-motion`. |
 | **Multilingual Accessibility** | Consistent `EN` / `हिं` (Hindi) / `বাং` (Bengali) localization preserving entered form text and official portal names/URLs verbatim. |
-| **Resilient UI & Motion** | React `ErrorBoundary`, strict JSON response checks, subtle CSS/SVG civic topographic backdrop obeying `prefers-reduced-motion` and tab visibility, plus manual motion pause in Settings. |
 
 ### Not Yet Implemented / Planned
 
@@ -183,13 +184,27 @@ See [.env.example](.env.example) for the safe template. All AI/search keys are *
 
 | Variable | Type | Required | Purpose |
 | :--- | :--- | :--- | :--- |
-| `GEMINI_API_KEY` | **Secret** | Optional | Enables live Gemini civic analysis, follow-up chat, Vision AI photo analysis, and PDF/notice explanation. Obtain from [Google AI Studio](https://aistudio.google.com). |
+| `GEMINI_API_KEY` | **Secret** | Optional | Enables live Gemini analysis (`x-goog-api-key` header), follow-up chat, Vision AI, and PDF/notice explanation. |
 | `GEMINI_MODEL` | Text | Optional | Valid Gemini REST API model ID. Defaults to `gemini-2.5-flash`. |
-| `SEARCH_API_KEY` | **Secret** | Optional | Enables live official-domain web search via [Tavily](https://tavily.com). |
+| `TAVILY_API_KEY` / `SEARCH_API_KEY` | **Secret** | Optional | Enables live official-domain web search via [Tavily](https://tavily.com) (`Authorization: Bearer` header). Either name is accepted. |
+| `VITE_FIREBASE_API_KEY` | Public (build) | Optional | Firebase Web App API key for Google sign-in. |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Public (build) | Optional | Firebase Auth domain (e.g., `your-project.firebaseapp.com`). |
+| `VITE_FIREBASE_PROJECT_ID` | Public (build) | Optional | Firebase project identifier. |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Public (build) | Optional | Firebase storage bucket (optional for Auth). |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Public (build) | Optional | Firebase sender ID (optional for Auth). |
+| `VITE_FIREBASE_APP_ID` | Public (build) | Optional | Firebase Web App ID. |
 | `REPORTS_DB_PATH` | Text | Optional | Express-only path for local JSON reports (`server/data/reports.json`). |
 | `ALLOWED_ORIGINS` | Text | Optional | Express-only comma-separated CORS allowlist if frontend & backend are hosted separately. |
 | `PORT` | Text | Optional | Express server port (`3001` default). |
 | `NODE_ENV` | Text | Optional | `development` or `production`. |
+
+### Firebase Google Sign-In Setup Checklist (Manual Console Steps)
+
+1. Open [Firebase Console](https://console.firebase.google.com) and register a **Web App** in your project.
+2. Under **Authentication → Sign-in method**, enable **Google**.
+3. Under **Authentication → Settings → Authorized domains**, add your deployed Cloudflare domain (e.g., `*.workers.dev` / `*.pages.dev` / custom domain) and `localhost`.
+4. Add the `VITE_FIREBASE_*` public web config values to your local `.env` and Cloudflare **Build variables** (never add Firebase Admin private keys!).
+5. Redeploy so Vite embeds the public `VITE_FIREBASE_*` config into the build.
 
 **What happens when keys are missing?**
 - Missing `GEMINI_API_KEY`: Clearly displays **Local Mode** and runs the verified rule-based engine without faking AI responses or fabricating photo/PDF contents.

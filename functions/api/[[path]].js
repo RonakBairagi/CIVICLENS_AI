@@ -29,12 +29,15 @@ import {
 import { runLocalAnalysis } from '../../server/services/localAnalyzer.js';
 import {
   analyzeDocumentWithGemini,
-  analyzeWithGemini,
   chatWithGemini,
   getGeminiModelName,
   isGeminiConfigured,
 } from '../../server/services/geminiService.js';
-import { isWebSearchConfigured, searchOfficialWeb } from '../../server/services/webSearchService.js';
+import {
+  getSearchEnvStatus,
+  searchOfficialWeb,
+} from '../../server/services/webSearchService.js';
+import { runCivicResearch } from '../../server/services/researchWorkflow.js';
 import { generateDraft } from '../../server/services/draftGenerator.js';
 import { extractBasicTextInsights } from '../../server/services/textExtractor.js';
 
@@ -84,10 +87,10 @@ export async function onRequest(context) {
   // --- GET /api/health ---
   if (method === 'GET' && subPath === 'health') {
     const geminiReady = isGeminiConfigured(env);
-    const searchReady = isWebSearchConfigured(env);
+    const searchStatus = getSearchEnvStatus(env);
     return jsonResponse({
       ok: true,
-      service: 'CivicLens AI API (Cloudflare Pages Functions)',
+      service: 'CivicLens AI API (Cloudflare Worker / Pages Function)',
       timestamp: new Date().toISOString(),
       ai: {
         geminiConfigured: geminiReady,
@@ -98,8 +101,9 @@ export async function onRequest(context) {
         fallbackAvailable: true,
       },
       search: {
-        liveWebConfigured: searchReady,
-        provider: searchReady ? 'tavily-official-domains' : 'curated-registry-only',
+        liveWebConfigured: searchStatus.configured,
+        provider: 'tavily',
+        envVarDetected: searchStatus.envVarName,
       },
       maps: {
         provider: 'openstreetmap-leaflet',
@@ -178,27 +182,8 @@ export async function onRequest(context) {
       );
     }
 
-    const input = parsed.data;
-    if (isGeminiConfigured(env)) {
-      try {
-        const result = await analyzeWithGemini({ ...input, env });
-        return jsonResponse({ result });
-      } catch (err) {
-        console.error('[CivicLens Edge] Gemini analyze failed:', err?.message || 'unknown');
-        const fallback = runLocalAnalysis(input);
-        return jsonResponse({
-          result: {
-            ...fallback,
-            fallbackUsed: true,
-            fallbackReason:
-              'Live Gemini AI returned an error or timed out. Showing verified rule-based local analysis so you can continue working.',
-            upstreamErrorType: err?.name === 'TimeoutError' ? 'timeout' : 'ai_unavailable',
-          },
-        });
-      }
-    }
-
-    return jsonResponse({ result: runLocalAnalysis(input) });
+    const result = await runCivicResearch(parsed.data, env);
+    return jsonResponse({ result });
   }
 
   // --- POST /api/civic/chat ---

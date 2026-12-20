@@ -8,6 +8,20 @@
       name="description"
       content="Transform complicated public information into simple, verified, and actionable guidance for citizens in Kolkata, West Bengal, and India."
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('civiclens_theme');
+          var dark =
+            saved === 'dark' ||
+            (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,7 +29,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#f8f9fb] text-[#0f172a] antialiased">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

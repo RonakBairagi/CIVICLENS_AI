@@ -111,7 +111,7 @@ export function App() {
         health={health}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 sm:px-6 sm:pt-8">
+      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 pt-6 sm:px-6 sm:pt-8">
         {activeTab === 'home' && (
           <LandingView
             t={t}
@@ -187,7 +187,7 @@ export function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-200/90 bg-white/90 backdrop-blur-xs no-print">
+      <footer className="relative z-10 border-t border-slate-200/90 bg-white/90 backdrop-blur-xs no-print">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
             <strong className="text-[#0c2340]">CivicLens AI</strong> — {t.tagline} · MLH HackDay

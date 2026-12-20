@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   Globe,
   Menu,
+  Moon,
   ShieldCheck,
+  Sun,
   X,
   Home,
   MessageSquareText,
@@ -12,6 +14,8 @@ import {
   FolderKanban,
   SlidersHorizontal,
 } from 'lucide-react';
+import { useTheme } from '../contexts/ThemeContext';
+import { AuthButton } from './AuthButton';
 import type { HealthResponse, Language } from '../types';
 import type { Translations } from '../i18n/translations';
 
@@ -48,6 +52,7 @@ export function Header({
   health,
 }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { theme, toggleTheme } = useTheme();
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
     { id: 'home', label: t.nav.home, icon: Home },
@@ -156,6 +161,25 @@ export function Header({
               </button>
             ))}
           </div>
+
+          {/* Dark / Light Theme Switch */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 cursor-pointer"
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-pressed={theme === 'dark'}
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4 text-[#0c2340]" aria-hidden="true" />
+            )}
+          </button>
+
+          {/* Firebase Google Sign-In */}
+          <AuthButton />
 
           <button
             type="button"

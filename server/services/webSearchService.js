@@ -1,11 +1,15 @@
 /**
- * Optional Live Official-Domain Web Search Integration (Tavily API)
- * Dual-compatible: works on both Node.js (Express) and Cloudflare Pages Functions.
+ * Tavily Web Search Integration (Official REST API: POST https://api.tavily.com/search)
+ * Dual-compatible: works on both Node.js (Express) and Cloudflare Workers / Pages Functions.
  *
- * Strictly scoped to verified Indian / West Bengal government and municipal domains.
- * When SEARCH_API_KEY is absent, clearly reports `available: false` instead of
- * pretending to have searched the web.
+ * Reads TAVILY_API_KEY first, then falls back to SEARCH_API_KEY so existing
+ * deployments work seamlessly regardless of which standard variable name was set.
+ * Uses official `Authorization: Bearer <key>` header and bounded transient retries.
  */
+
+const TAVILY_ENDPOINT = 'https://api.tavily.com/search';
+const MAX_RETRIES = 1;
+const RETRY_BASE_MS = 500;
 
 const OFFICIAL_DOMAINS = [
   'gov.in',
@@ -18,26 +22,70 @@ const OFFICIAL_DOMAINS = [
   'nic.in',
 ];
 
-function getEnvKey(env, name) {
-  if (env && typeof env[name] === 'string') return env[name].trim();
-  if (typeof process !== 'undefined' && process.env && typeof process.env[name] === 'string') {
+function readEnvValue(env, name) {
+  if (env && typeof env[name] === 'string' && env[name].trim().length > 0) {
+    return env[name].trim();
+  }
+  if (
+    typeof process !== 'undefined' &&
+    process.env &&
+    typeof process.env[name] === 'string' &&
+    process.env[name].trim().length > 0
+  ) {
     return process.env[name].trim();
   }
   return '';
 }
 
-export function isWebSearchConfigured(env) {
-  const key = getEnvKey(env, 'SEARCH_API_KEY');
-  return key.length > 10 && !key.includes('YOUR_');
+function isUsableKey(val = '') {
+  return val.length > 10 && !val.includes('YOUR_') && !val.includes('your_');
 }
 
-export async function searchOfficialWeb({ query = '', location = '', maxResults = 5, env } = {}) {
-  if (!isWebSearchConfigured(env)) {
+export function getSearchEnvStatus(env) {
+  const tavilyKey = readEnvValue(env, 'TAVILY_API_KEY');
+  if (isUsableKey(tavilyKey)) {
+    return { configured: true, envVarName: 'TAVILY_API_KEY', key: tavilyKey };
+  }
+  const searchKey = readEnvValue(env, 'SEARCH_API_KEY');
+  if (isUsableKey(searchKey)) {
+    return { configured: true, envVarName: 'SEARCH_API_KEY', key: searchKey };
+  }
+  return { configured: false, envVarName: null, key: '' };
+}
+
+export function isWebSearchConfigured(env) {
+  return getSearchEnvStatus(env).configured;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isValidHttpUrl(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export async function searchOfficialWeb({
+  query = '',
+  location = '',
+  maxResults = 5,
+  officialOnly = true,
+  env,
+} = {}) {
+  const statusInfo = getSearchEnvStatus(env);
+  if (!statusInfo.configured) {
     return {
       available: false,
+      status: 'unconfigured',
+      provider: 'tavily',
       results: [],
       message:
-        'Live official web search is not configured (set SEARCH_API_KEY in server secrets to enable Tavily official-domain search). Using curated verified source registry.',
+        'Live Tavily web search is not configured (set TAVILY_API_KEY or SEARCH_API_KEY in server secrets). Using curated verified source registry.',
     };
   }
 
@@ -45,70 +93,163 @@ export async function searchOfficialWeb({ query = '', location = '', maxResults 
   if (trimmed.length < 3) {
     return {
       available: true,
+      status: 'invalid_query',
+      provider: 'tavily',
       results: [],
-      message: 'Enter at least 3 characters to search official websites.',
+      message: 'Enter at least 3 characters to search the web with Tavily.',
     };
   }
 
-  const apiKey = getEnvKey(env, 'SEARCH_API_KEY');
-  const fullQuery = location ? `${trimmed} ${location} official` : `${trimmed} official India`;
+  const fullQuery = location
+    ? `${trimmed} ${location} official`
+    : `${trimmed} official India`;
 
-  try {
-    const response = await fetch('https://api.tavily.com/search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        api_key: apiKey,
-        query: fullQuery,
-        search_depth: 'basic',
-        include_domains: OFFICIAL_DOMAINS,
-        max_results: Math.max(1, Math.min(maxResults, 8)),
-      }),
-      signal: AbortSignal.timeout(12000),
-    });
+  const bodyPayload = {
+    query: fullQuery,
+    search_depth: 'basic',
+    max_results: Math.max(1, Math.min(maxResults, 8)),
+    include_answer: false,
+    ...(officialOnly ? { include_domains: OFFICIAL_DOMAINS } : {}),
+  };
 
-    if (!response.ok) {
-      throw new Error(`Search API error (${response.status})`);
-    }
+  let lastErrorCode = 'server_error';
+  let lastMessage = 'Live Tavily web search failed.';
 
-    const data = await response.json();
-    const rawResults = Array.isArray(data?.results) ? data.results : [];
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+    try {
+      const response = await fetch(TAVILY_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${statusInfo.key}`,
+        },
+        body: JSON.stringify(bodyPayload),
+        signal: AbortSignal.timeout(12000),
+      });
 
-    const safeResults = rawResults
-      .filter((item) => {
-        try {
-          const hostname = new URL(item.url).hostname.toLowerCase();
-          return OFFICIAL_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`));
-        } catch {
-          return false;
+      if (response.status === 401 || response.status === 403) {
+        return {
+          available: true,
+          error: true,
+          status: 'auth_error',
+          provider: 'tavily',
+          httpStatus: response.status,
+          results: [],
+          message:
+            'Tavily authentication failed (HTTP ' +
+            response.status +
+            '). Check that your TAVILY_API_KEY / SEARCH_API_KEY secret is valid.',
+        };
+      }
+
+      if (response.status === 429) {
+        lastErrorCode = 'rate_limited';
+        lastMessage = 'Tavily search rate limit or quota reached (HTTP 429).';
+        if (attempt < MAX_RETRIES) {
+          await sleep(RETRY_BASE_MS * (attempt + 1));
+          continue;
         }
-      })
-      .map((item, idx) => ({
-        id: `live-web-${idx + 1}`,
-        title: String(item.title || 'Official Webpage').slice(0, 180),
-        url: item.url,
-        snippet: String(item.content || '').slice(0, 320),
-        domain: new URL(item.url).hostname,
-        sourceOrigin: 'live-official-search',
-        retrievedAt: new Date().toISOString().slice(0, 10),
-      }));
+        return {
+          available: true,
+          error: true,
+          status: 'rate_limited',
+          provider: 'tavily',
+          httpStatus: 429,
+          results: [],
+          message: lastMessage,
+        };
+      }
 
-    return {
-      available: true,
-      results: safeResults,
-      message:
-        safeResults.length === 0
-          ? 'Live official-domain search returned no matching pages.'
-          : undefined,
-    };
-  } catch (err) {
-    console.error('[CivicLens API] Live web search failed:', err?.message || 'unknown');
-    return {
-      available: true,
-      error: true,
-      results: [],
-      message:
-        'Live official web search failed or timed out. Showing curated verified sources instead.',
-    };
+      if (response.status >= 500) {
+        lastErrorCode = 'server_error';
+        lastMessage = `Tavily server error (HTTP ${response.status}).`;
+        if (attempt < MAX_RETRIES) {
+          await sleep(RETRY_BASE_MS * (attempt + 1));
+          continue;
+        }
+        return {
+          available: true,
+          error: true,
+          status: 'server_error',
+          provider: 'tavily',
+          httpStatus: response.status,
+          results: [],
+          message: lastMessage,
+        };
+      }
+
+      if (!response.ok) {
+        return {
+          available: true,
+          error: true,
+          status: 'bad_request',
+          provider: 'tavily',
+          httpStatus: response.status,
+          results: [],
+          message: `Tavily request was rejected (HTTP ${response.status}).`,
+        };
+      }
+
+      const data = await response.json();
+      const rawResults = Array.isArray(data?.results) ? data.results : [];
+
+      const safeResults = rawResults
+        .filter((item) => {
+          if (!item || !isValidHttpUrl(item.url)) return false;
+          if (!officialOnly) return true;
+          try {
+            const hostname = new URL(item.url).hostname.toLowerCase();
+            return OFFICIAL_DOMAINS.some(
+              (d) => hostname === d || hostname.endsWith(`.${d}`)
+            );
+          } catch {
+            return false;
+          }
+        })
+        .map((item, idx) => ({
+          id: `live-web-${idx + 1}`,
+          title: String(item.title || 'Official Webpage').slice(0, 180),
+          url: item.url,
+          snippet: String(item.content || '').slice(0, 420),
+          domain: new URL(item.url).hostname,
+          score: typeof item.score === 'number' ? item.score : undefined,
+          sourceOrigin: 'live-official-search',
+          retrievedAt: new Date().toISOString().slice(0, 10),
+        }));
+
+      return {
+        available: true,
+        status: safeResults.length > 0 ? 'ok' : 'empty',
+        provider: 'tavily',
+        envVarName: statusInfo.envVarName,
+        results: safeResults,
+        message:
+          safeResults.length === 0
+            ? 'Live Tavily official-domain search completed but returned no matching pages. Try broadening or clarifying your query.'
+            : undefined,
+      };
+    } catch (err) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        lastErrorCode = 'timeout';
+        lastMessage = 'Tavily web search timed out. Please retry shortly.';
+      } else {
+        lastErrorCode = 'network_error';
+        lastMessage = 'Unable to reach Tavily web search service.';
+      }
+      if (attempt < MAX_RETRIES) {
+        await sleep(RETRY_BASE_MS * (attempt + 1));
+        continue;
+      }
+    }
   }
+
+  console.error(`[CivicLens Search] Tavily failed (${lastErrorCode}): ${lastMessage}`);
+  return {
+    available: true,
+    error: true,
+    status: lastErrorCode,
+    provider: 'tavily',
+    results: [],
+    message: lastMessage,
+  };
 }

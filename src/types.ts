@@ -114,7 +114,8 @@ export interface CivicAnalysisResult {
   citedSourceIds: string[];
   verifiedSources: CivicSource[];
   liveWebResults?: LiveWebResult[];
-  liveWebStatus?: 'active' | 'error' | 'unconfigured';
+  liveWebStatus?: 'ok' | 'empty' | 'active' | 'error' | 'unconfigured' | 'auth_error' | 'rate_limited' | 'timeout' | 'server_error' | 'bad_request' | 'network_error';
+  liveWebMessage?: string;
   nextRecommendedAction: string;
   needsClarification: boolean;
   clarifyingQuestions: string[];
@@ -211,6 +212,7 @@ export interface HealthResponse {
   search?: {
     liveWebConfigured: boolean;
     provider: string;
+    envVarDetected?: string | null;
   };
   maps?: {
     provider: string;
