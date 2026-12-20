@@ -198,31 +198,35 @@ See [.env.example](.env.example) for the safe template. All AI/search keys are *
 
 ---
 
-## Cloudflare Pages Deployment
+## Cloudflare Deployment (Workers Static Assets)
 
-This repository includes **`wrangler.jsonc`**, **`public/_headers`**, and **`functions/api/[[path]].js`** so Cloudflare Pages serves both the React frontend and the `/api/*` edge backend automatically.
+This repository includes **`wrangler.jsonc`**, **`worker.js`**, **`functions/api/[[path]].js`**, and **`public/_headers`** configured for **Cloudflare Workers Builds** (Cloudflare's default GitHub deployment flow), serving both the built React SPA (`dist/`) and all `/api/*` endpoints from a single Worker.
 
-### Verified Dashboard Settings (GitHub → Cloudflare Pages)
+### Verified Cloudflare Workers Builds Settings
 
 | Setting | Value |
 | :--- | :--- |
-| **Framework preset** | `Vite` |
 | **Production branch** | `main` |
 | **Root directory** | `/` (repository root) |
 | **Build command** | `npm run build` |
-| **Build output directory** | `dist` |
-| **Functions directory** | `functions` (auto-detected) |
+| **Deploy command** | `npx wrangler deploy` |
+| **Worker entry point** | `./worker.js` (configured in `wrangler.jsonc`) |
+| **Static assets directory** | `./dist` (with `not_found_handling: "single-page-application"`) |
+
+> **Important:** Do **not** set `NODE_ENV=production` as a **Build** variable in Cloudflare if it causes `npm ci` to skip `devDependencies` (`vite`, `typescript`, `@tailwindcss/vite`). Put runtime secrets in **Runtime Variables & Secrets** instead.
+>
+> **If your existing project is a Cloudflare Pages project (not Workers Builds):** Pages requires `wrangler pages deploy dist` (or Pages' Git preset `Vite`, build command `npm run build`, output directory `dist`) instead of `npx wrangler deploy`. Because Wrangler forbids mixing `pages_build_output_dir` and `main`/`assets` in the same `wrangler.jsonc`, keep your dashboard project type aligned with `wrangler.jsonc`.
 
 ### Setting Secrets in Cloudflare Dashboard (Manual Step)
 
 Go to **Workers & Pages → your CivicLens AI project → Settings → Variables and Secrets**:
 
-1. Add **`GEMINI_API_KEY`** as an **Encrypted Secret** (Production & Preview if needed).
+1. Add **`GEMINI_API_KEY`** as an **Encrypted Secret**.
 2. Add **`GEMINI_MODEL`** as a **Text** variable set to `gemini-2.5-flash`.
 3. Optionally add **`SEARCH_API_KEY`** as an **Encrypted Secret** (Tavily).
 4. **Trigger a new deployment** (pushing to `main` automatically starts a build when GitHub integration is connected).
 
-> **Note on persistent reports:** Cloudflare Pages Functions have no local filesystem. `/api/reports` returns HTTP `501` with `storageMode: "browser-local-storage"`, and the frontend automatically stores your personal reports privately inside your browser's `localStorage` with a clear disclosure banner.
+> **Note on persistent reports:** Edge deployments have no local filesystem. `/api/reports` returns HTTP `501` with `storageMode: "browser-local-storage"`, and the frontend stores personal reports privately in your browser's `localStorage` with a clear disclosure banner.
 
 ---
 

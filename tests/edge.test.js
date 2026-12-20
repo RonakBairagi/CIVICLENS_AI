@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest } from '../functions/api/[[path]].js';
+import worker from '../worker.js';
 
 function makeContext(urlPath, { method = 'GET', body, headers = {}, env = {} } = {}) {
   const req = new Request(`https://civiclens-test.pages.dev${urlPath}`, {
@@ -120,5 +121,31 @@ describe('Cloudflare Pages Function (/api/*) Tests', () => {
     const res = await onRequest(makeContext('/api/does-not-exist'));
     assert.equal(res.status, 404);
     assert.match(res.headers.get('content-type') || '', /application\/json/);
+  });
+
+  it('Worker entrypoint routes /api/* to API and falls back to env.ASSETS', async () => {
+    const mockAssets = {
+      fetch: async () =>
+        new Response('<html><body>CivicLens</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+    };
+
+    const apiRes = await worker.fetch(
+      new Request('https://civiclens-test.workers.dev/api/health'),
+      { ASSETS: mockAssets },
+      {}
+    );
+    assert.equal(apiRes.status, 200);
+    assert.match(apiRes.headers.get('content-type') || '', /application\/json/);
+
+    const pageRes = await worker.fetch(
+      new Request('https://civiclens-test.workers.dev/'),
+      { ASSETS: mockAssets },
+      {}
+    );
+    assert.equal(pageRes.status, 200);
+    assert.match(pageRes.headers.get('content-type') || '', /text\/html/);
   });
 });
