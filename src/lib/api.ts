@@ -1,13 +1,16 @@
 import type {
+  ChatMessage,
   CivicAnalysisResult,
   CivicCategory,
   CivicReport,
   CivicSource,
   DocumentAnalysisResult,
   DocumentType,
+  DraftTone,
   GeneratedDraft,
   HealthResponse,
   Language,
+  LiveWebResult,
   ReportStatus,
 } from '../types';
 
@@ -72,6 +75,20 @@ export async function searchOfficialSources(params: {
   return requestJson(`/api/civic/sources?${qs.toString()}`);
 }
 
+export async function searchLiveOfficialWeb(params: {
+  q: string;
+  location?: string;
+}): Promise<{
+  available: boolean;
+  error?: boolean;
+  results: LiveWebResult[];
+  message?: string;
+}> {
+  const qs = new URLSearchParams({ q: params.q });
+  if (params.location) qs.set('location', params.location);
+  return requestJson(`/api/civic/search-live?${qs.toString()}`, {}, 15000);
+}
+
 export async function analyzeCivicIssue(payload: {
   description: string;
   category: CivicCategory;
@@ -85,6 +102,36 @@ export async function analyzeCivicIssue(payload: {
     body: JSON.stringify(payload),
   });
   return data.result;
+}
+
+export async function sendFollowUpQuestion(payload: {
+  question: string;
+  language: Language;
+  issueContext: {
+    description: string;
+    category: string;
+    location: string;
+    summary: string;
+    likelyDepartment: string;
+    sourceIds: string[];
+  };
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+}): Promise<ChatMessage> {
+  const data = await requestJson<{ reply: Omit<ChatMessage, 'role'> & { answer: string } }>(
+    '/api/civic/chat',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return {
+    role: 'assistant',
+    content: data.reply.answer,
+    engineMode: data.reply.engineMode,
+    engineLabel: data.reply.engineLabel,
+    citedSources: data.reply.citedSources,
+    createdAt: data.reply.createdAt,
+  };
 }
 
 export async function explainUploadedDocument(params: {
@@ -110,6 +157,7 @@ export async function explainUploadedDocument(params: {
 
 export async function generateCivicDraft(payload: {
   documentType: DocumentType;
+  tone: DraftTone;
   language: Language;
   issueSummary: string;
   description: string;
@@ -127,8 +175,6 @@ export async function generateCivicDraft(payload: {
   });
   return data.draft;
 }
-
-// --- Personal Report Storage (server JSON + explicit browser localStorage fallback) ---
 
 function readLocalReports(): CivicReport[] {
   try {

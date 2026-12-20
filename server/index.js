@@ -14,6 +14,7 @@ import {
 } from './data/sources.js';
 import {
   AnalyzeRequestSchema,
+  ChatRequestSchema,
   CreateReportSchema,
   DraftRequestSchema,
   UpdateReportSchema,
@@ -23,9 +24,11 @@ import { runLocalAnalysis } from './services/localAnalyzer.js';
 import {
   analyzeDocumentWithGemini,
   analyzeWithGemini,
+  chatWithGemini,
   getGeminiModelName,
   isGeminiConfigured,
 } from './services/geminiService.js';
+import { isWebSearchConfigured, searchOfficialWeb } from './services/webSearchService.js';
 import { generateDraft } from './services/draftGenerator.js';
 import {
   createReport,
@@ -63,10 +66,49 @@ const upload = multer({
   },
 });
 
+function extractBasicTextInsights(textContent = '') {
+  const dateRegex =
+    /\b(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4})\b/gi;
+  const importantDates = [...new Set(textContent.match(dateRegex) || [])].slice(0, 6);
+
+  const lines = textContent
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const requiredActions = lines
+    .filter((l) => /\b(submit|apply|visit|contact|pay|bring|verify|must|required|before|deadline|deposit)\b/i.test(l))
+    .slice(0, 5)
+    .map((l) => l.slice(0, 220));
+
+  const requiredDocumentsMentioned = lines
+    .filter((l) => /\b(certificate|card|proof|photo|receipt|deed|khatian|form|copy|id|document)\b/i.test(l))
+    .slice(0, 5)
+    .map((l) => l.slice(0, 220));
+
+  const glossary = [
+    { term: 'Khatian / ROR', meaning: 'Official land Record of Rights showing ownership/plot history in West Bengal.' },
+    { term: 'Mutation', meaning: 'Official process of updating property/land ownership records after transfer.' },
+    { term: 'Grievance / AIN', meaning: 'A system-generated complaint or Application Identification Number used to track status.' },
+    { term: 'Ward / Borough', meaning: 'Local administrative division inside a municipal corporation (e.g., KMC Wards 1–144).' },
+    { term: 'Empanelled Hospital', meaning: 'A hospital officially approved to provide cashless treatment under a health scheme.' },
+  ];
+  const difficultTermsExplained = glossary.filter((g) =>
+    textContent.toLowerCase().includes(g.term.split(' ')[0].toLowerCase())
+  );
+
+  return {
+    importantDates,
+    requiredActions,
+    requiredDocumentsMentioned,
+    difficultTermsExplained,
+    visiblyPresentFacts: lines.slice(0, 6).map((l) => (l.length > 180 ? `${l.slice(0, 177)}…` : l)),
+  };
+}
+
 export function createApp() {
   const app = express();
 
-  // Security headers (lightweight, zero extra deps)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -81,6 +123,7 @@ export function createApp() {
   // --- Health & Capability Status (never exposes secrets) ---
   app.get('/api/health', (_req, res) => {
     const geminiReady = isGeminiConfigured();
+    const searchReady = isWebSearchConfigured();
     res.json({
       ok: true,
       service: 'CivicLens AI API',
@@ -90,7 +133,16 @@ export function createApp() {
         model: geminiReady ? getGeminiModelName() : null,
         mode: geminiReady ? 'gemini-live' : 'local-rules',
         visionSupported: geminiReady,
+        chatSupported: geminiReady,
         fallbackAvailable: true,
+      },
+      search: {
+        liveWebConfigured: searchReady,
+        provider: searchReady ? 'tavily-official-domains' : 'curated-registry-only',
+      },
+      maps: {
+        provider: 'openstreetmap-leaflet',
+        apiKeyRequired: false,
       },
       sources: {
         count: CIVIC_SOURCES.length,
@@ -103,7 +155,7 @@ export function createApp() {
     });
   });
 
-  // --- Official Source Retrieval ---
+  // --- Curated Official Source Retrieval ---
   app.get('/api/civic/sources', (req, res) => {
     const query = String(req.query.q || '').trim();
     const category = String(req.query.category || '').trim();
@@ -138,6 +190,14 @@ export function createApp() {
     });
   });
 
+  // --- Optional Live Official-Domain Web Search (Tavily) ---
+  app.get('/api/civic/search-live', async (req, res) => {
+    const query = String(req.query.q || '').trim();
+    const location = String(req.query.location || '').trim();
+    const result = await searchOfficialWeb({ query, location, maxResults: 5 });
+    res.json(result);
+  });
+
   // --- Civic Intake & AI Explanation Engine ---
   app.post('/api/civic/analyze', async (req, res) => {
     const parsed = AnalyzeRequestSchema.safeParse(req.body);
@@ -152,21 +212,20 @@ export function createApp() {
     }
 
     const input = parsed.data;
-    const useGemini = isGeminiConfigured();
 
-    if (useGemini) {
+    if (isGeminiConfigured()) {
       try {
         const result = await analyzeWithGemini(input);
         return res.json({ result });
       } catch (err) {
-        console.error('[CivicLens API] Live Gemini analysis failed, falling back cleanly:', err.message);
+        console.error('[CivicLens API] Live Gemini analysis failed, using fallback:', err.message);
         const fallback = runLocalAnalysis(input);
         return res.json({
           result: {
             ...fallback,
             fallbackUsed: true,
             fallbackReason:
-              'Live AI service returned an error or timed out. Showing verified rule-based local analysis instead so you can continue working.',
+              'Live Gemini AI returned an error or timed out. Showing verified rule-based local analysis so you can continue working.',
             upstreamErrorType: err.name === 'TimeoutError' ? 'timeout' : 'ai_unavailable',
           },
         });
@@ -177,7 +236,64 @@ export function createApp() {
     return res.json({ result });
   });
 
-  // --- Document / Image Upload Explainer (memory-only, no disk persistence) ---
+  // --- Context-Aware Follow-Up Conversation ---
+  app.post('/api/civic/chat', async (req, res) => {
+    const parsed = ChatRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Validation failed',
+        details: parsed.error.issues.map((i) => ({
+          field: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+    }
+
+    const { question, language, issueContext, history } = parsed.data;
+
+    if (isGeminiConfigured()) {
+      try {
+        const reply = await chatWithGemini({ question, language, issueContext, history });
+        return res.json({ reply });
+      } catch (err) {
+        console.error('[CivicLens API] Live Gemini chat failed:', err.message);
+        return res.status(502).json({
+          error:
+            'Live AI follow-up chat is temporarily unavailable or timed out. Review the verified official portal links above or retry in a moment.',
+          upstreamErrorType: err.name === 'TimeoutError' ? 'timeout' : 'ai_unavailable',
+        });
+      }
+    }
+
+    // Transparent local source-grounded fallback (never pretends to be live LLM chat)
+    const matched = searchSources({
+      query: `${issueContext?.description || ''} ${question}`,
+      category: issueContext?.category === 'auto' ? '' : issueContext?.category || '',
+      location: issueContext?.location || '',
+      limit: 2,
+    });
+    const top = matched[0];
+    const localAnswer = top
+      ? `Live follow-up chat requires GEMINI_API_KEY in .env. Based on our verified registry for "${question}", the closest official source is ${top.title} (${top.issuingOrganization}): ${top.url}. ${top.requiredInfoHint?.[0] ? `Helpful detail: ${top.requiredInfoHint[0]}.` : ''} (${top.limitations})`
+      : `Live follow-up chat requires GEMINI_API_KEY in .env. We could not match an additional official source in our curated MVP registry for that exact follow-up. Please verify directly on wb.gov.in or india.gov.in.`;
+
+    return res.json({
+      reply: {
+        answer: localAnswer,
+        engineMode: 'local-rules',
+        engineLabel: 'Local Source Lookup (GEMINI_API_KEY not configured)',
+        citedSources: matched.map((s) => ({
+          id: s.id,
+          title: s.title,
+          url: s.url,
+          issuingOrganization: s.issuingOrganization,
+        })),
+        createdAt: new Date().toISOString(),
+      },
+    });
+  });
+
+  // --- Document / Civic Photo Explainer (memory-only, no disk persistence) ---
   app.post('/api/civic/explain-doc', (req, res) => {
     upload.single('file')(req, res, async (uploadErr) => {
       if (uploadErr) {
@@ -200,7 +316,6 @@ export function createApp() {
       const { buffer, mimetype, originalname, size } = req.file;
       const safeFileName = path.basename(originalname).slice(0, 120);
 
-      // Plain text files can always be locally excerpted & analyzed safely
       if (mimetype.startsWith('text/')) {
         const textContent = buffer.toString('utf8').replace(/\u0000/g, '').trim();
         if (!textContent) {
@@ -224,14 +339,7 @@ export function createApp() {
           }
         }
 
-        // Transparent local text fallback
-        const localLines = textContent
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .slice(0, 6)
-          .map((l) => (l.length > 180 ? `${l.slice(0, 177)}…` : l));
-
+        const extracted = extractBasicTextInsights(textContent);
         const localAnalysis = runLocalAnalysis({
           description: textContent.slice(0, 1200),
           language,
@@ -241,32 +349,38 @@ export function createApp() {
         return res.json({
           result: {
             engineMode: 'local-rules',
-            engineLabel: 'Local Text Preview (Gemini API not configured)',
+            engineLabel: 'Local Text Extraction (GEMINI_API_KEY not configured)',
             fileName: safeFileName,
             mimeType: mimetype,
             sizeBytes: size,
-            detectedType: 'Uploaded Text Document',
+            detectedType: 'Uploaded Text Document / Notice',
+            mainPurpose: localAnalysis.summary,
             summary: localAnalysis.summary,
-            visiblyPresentFacts: localLines.length > 0 ? localLines : ['Readable text extracted locally.'],
+            visiblyPresentFacts:
+              extracted.visiblyPresentFacts.length > 0
+                ? extracted.visiblyPresentFacts
+                : ['Readable text extracted locally.'],
+            importantDates: extracted.importantDates,
+            requiredActions: extracted.requiredActions,
+            requiredDocumentsMentioned: extracted.requiredDocumentsMentioned,
+            difficultTermsExplained: extracted.difficultTermsExplained,
+            importantConditions: [],
             inferredGuidance: [
               localAnalysis.plainLanguageExplanation,
-              'Review every extracted line carefully — avoid sharing private IDs or OTPs.',
+              'Always review every extracted line against the original official document.',
             ],
-            requiredDocumentsMentioned: [],
             missingOrUnclearDetails: [
-              'Live AI document summarization is off until GEMINI_API_KEY is configured in .env.',
+              'Deep AI interpretation is off until GEMINI_API_KEY is configured in .env.',
             ],
             recommendedCategory: localAnalysis.detectedCategory,
             suggestedUserPrompt: textContent.slice(0, 350),
             cautionNote:
-              'This preview uses local text reading only. It cannot authenticate official notices or guarantee accuracy.',
-            disclaimer:
-              'Uploaded file was processed in memory and NOT saved on the server.',
+              'Local extraction uses simple pattern matching and cannot authenticate official notices or guarantee accuracy.',
+            disclaimer: 'Processed strictly in memory — NOT saved to server disk.',
           },
         });
       }
 
-      // Images and PDFs require Gemini multimodal vision/doc understanding
       if (isGeminiConfigured()) {
         try {
           const result = await analyzeDocumentWithGemini({
@@ -281,22 +395,24 @@ export function createApp() {
           console.error('[CivicLens API] Gemini multimodal analysis failed:', err.message);
           return res.status(502).json({
             error:
-              'Live vision/document analysis failed or timed out. Your file was validated and accepted, and you can still describe it manually in the civic intake form.',
+              'Live vision/document analysis failed or timed out. Your file passed validation — you can describe key details manually in Civic Assistant.',
             fileAccepted: { fileName: safeFileName, mimeType: mimetype, sizeBytes: size },
             upstreamErrorType: err.name === 'TimeoutError' ? 'timeout' : 'ai_unavailable',
           });
         }
       }
 
-      // No API key: clearly inform user (do NOT fabricate vision results!)
       return res.json({
         result: {
           engineMode: 'local-rules',
-          engineLabel: 'File Validated (Vision AI Key Not Configured)',
+          engineLabel: 'File Validated (Vision/Doc AI Key Not Configured)',
           fileName: safeFileName,
           mimeType: mimetype,
           sizeBytes: size,
-          detectedType: mimetype.startsWith('image/') ? 'Civic Photograph (not visually inspected)' : 'PDF Document (not OCR-extracted)',
+          detectedType: mimetype.startsWith('image/')
+            ? 'Civic Photograph (not visually inspected)'
+            : 'PDF Document (not OCR-extracted)',
+          mainPurpose: 'File validation complete — awaiting Gemini API configuration for multimodal inspection.',
           summary:
             'Your file passed type and size validation and is held only in memory for this request. Because GEMINI_API_KEY is not configured, CivicLens AI did NOT inspect the visual contents of this image/PDF.',
           visiblyPresentFacts: [
@@ -304,11 +420,15 @@ export function createApp() {
             `File type: ${mimetype}`,
             `File size: ${(size / 1024).toFixed(1)} KB`,
           ],
-          inferredGuidance: [
-            'To enable real image & scanned-notice understanding, add a free-tier Google AI Studio GEMINI_API_KEY to your server .env file.',
-            'You can still attach this reference and describe what you see manually in the form below.',
-          ],
+          importantDates: [],
+          requiredActions: [],
           requiredDocumentsMentioned: [],
+          difficultTermsExplained: [],
+          importantConditions: [],
+          inferredGuidance: [
+            'Add a free-tier Google AI Studio GEMINI_API_KEY to your server .env file to enable real Vision AI and PDF explanation.',
+            'You can still describe visible details manually in Civic Assistant.',
+          ],
           missingOrUnclearDetails: [
             'Visual content has not been read automatically in local mode.',
           ],
@@ -323,7 +443,7 @@ export function createApp() {
     });
   });
 
-  // --- Editable Complaint / Application Draft Generator ---
+  // --- Editable Complaint / Application / Summary / Checklist Generator ---
   app.post('/api/civic/draft', (req, res) => {
     const parsed = DraftRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -455,12 +575,10 @@ export function createApp() {
     }
   });
 
-  // Unknown API route handler
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // Serve built frontend in production
   const distDir = path.resolve(process.cwd(), 'dist');
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));
@@ -473,7 +591,6 @@ export function createApp() {
   return app;
 }
 
-// Start server only when executed directly (so tests can import createApp cleanly)
 const isDirectRun =
   process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
@@ -482,9 +599,9 @@ if (isDirectRun) {
   const app = createApp();
   app.listen(port, () => {
     console.log(
-      `CivicLens AI API listening on http://localhost:${port} (AI mode: ${
+      `CivicLens AI API listening on http://localhost:${port} (AI: ${
         isGeminiConfigured() ? `gemini-live:${getGeminiModelName()}` : 'local-rules'
-      })`
+      } | Live Search: ${isWebSearchConfigured() ? 'tavily' : 'curated-only'})`
     );
   });
 }

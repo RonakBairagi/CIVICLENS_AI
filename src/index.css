@@ -1,13 +1,14 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 @theme {
   --font-sans: "DM Sans", "Noto Sans Bengali", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
   --font-serif: "Source Serif 4", "Noto Sans Bengali", "Noto Sans Devanagari", Georgia, serif;
-  --color-civic-navy: #0f2942;
-  --color-civic-teal: #0f766e;
-  --color-civic-teal-dark: #115e59;
-  --color-civic-canvas: #f7f8fa;
-  --color-civic-border: #e2e8f0;
+  --color-civic-navy: #0c2340;
+  --color-civic-teal: #0d6e66;
+  --color-civic-teal-dark: #0a5751;
+  --color-civic-canvas: #f8f9fa;
+  --color-civic-border: #e5e7eb;
 }
 
 @layer base {
@@ -20,19 +21,20 @@
 
   h1, h2, .font-display {
     font-family: var(--font-serif);
+    letter-spacing: -0.015em;
   }
 
   :focus-visible {
-    outline: 2px solid #0f766e;
+    outline: 2px solid #0d6e66;
     outline-offset: 2px;
   }
 }
 
-/* Smooth fade-in for step transitions */
+/* Subtle page transition */
 @keyframes civicFade {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -41,17 +43,88 @@
 }
 
 .animate-civic-fade {
-  animation: civicFade 0.25s ease-out;
+  animation: civicFade 0.24s ease-out;
 }
 
-/* Clean print styles for exporting editable drafts to PDF via browser print */
+/* Restrained civic-intelligence background motion */
+@keyframes civicDriftSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -12px, 0) scale(1.03);
+  }
+}
+
+@keyframes civicTopoShift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-14px, 10px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes civicNodePulse {
+  0%, 100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+.civic-ambient-orb {
+  animation: civicDriftSlow 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+.civic-topo-layer {
+  animation: civicTopoShift 34s ease-in-out infinite;
+  will-change: transform;
+}
+
+.civic-node-dot {
+  animation: civicNodePulse 8s ease-in-out infinite;
+}
+
+.civic-motion-paused .civic-ambient-orb,
+.civic-motion-paused .civic-topo-layer,
+.civic-motion-paused .civic-node-dot {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-civic-fade,
+  .civic-ambient-orb,
+  .civic-topo-layer,
+  .civic-node-dot {
+    animation: none !important;
+    transform: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Ensure Leaflet map controls stay below sticky header */
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 1;
+}
+
+/* Clean print styles for PDF export of drafts */
 @media print {
   body {
     background: #ffffff !important;
   }
   header,
   footer,
-  .no-print {
+  .no-print,
+  .civic-backdrop-root {
     display: none !important;
   }
   .print-only-draft {

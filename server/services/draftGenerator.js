@@ -1,5 +1,6 @@
 /**
- * Structured Editable Complaint / Application / Enquiry / Checklist Draft Generator.
+ * Structured Editable Complaint / Application / Enquiry / Clarification / Summary / Checklist Generator.
+ * Supports 6 document types and 4 tones: formal, concise, polite-urgent, simple.
  *
  * Strictly preserves user-provided facts and uses explicit [PLACEHOLDER] markers
  * for any missing personal details. Never invents names, addresses, dates, or IDs.
@@ -9,8 +10,85 @@ function clean(str = '') {
   return String(str || '').trim();
 }
 
+function getToneLines(tone = 'formal', language = 'en') {
+  if (language === 'bn') {
+    if (tone === 'concise') {
+      return {
+        opening: 'আমি সংক্ষেপে নিচের নাগরিক বিষয়টি আপনার নজরে আনছি:',
+        closingAsk: 'অনুগ্রহ করে বিষয়টি যাচাই করে ব্যবস্থা নিন এবং অভিযোগ নম্বর জানান।',
+      };
+    }
+    if (tone === 'polite-urgent') {
+      return {
+        opening: 'জনস্বার্থ ও নিরাপত্তার কথা বিবেচনা করে জরুরি ভিত্তিতে নিচের বিষয়টি জানাচ্ছি:',
+        closingAsk: 'দয়া করে দ্রুত পরিদর্শন করে প্রয়োজনীয় ব্যবস্থা নিন এবং একটি ট্র্যাকিং নম্বর দিন।',
+      };
+    }
+    if (tone === 'simple') {
+      return {
+        opening: 'আমার এলাকায় নিচের সমস্যাটি হচ্ছে এবং সাহায্যের প্রয়োজন:',
+        closingAsk: 'দয়া করে দেখবেন এবং কবে ঠিক হবে তা জানাবেন।',
+      };
+    }
+    return {
+      opening: 'আমি একজন স্থানীয় বাসিন্দা/নাগরিক হিসেবে নিম্নলিখিত নাগরিক সমস্যার বিষয়ে আপনার দৃষ্টি আকর্ষণ করছি:',
+      closingAsk: 'অনুগ্রহ করে বিষয়টি পরিদর্শন করে প্রয়োজনীয় ব্যবস্থা গ্রহণ করুন এবং ভবিষ্যতে অবস্থা জানার জন্য একটি অভিযোগ নম্বর প্রদান করুন।',
+    };
+  }
+
+  if (language === 'hi') {
+    if (tone === 'concise') {
+      return {
+        opening: 'मैं संक्षेप में निम्नलिखित नागरिक समस्या की ओर आपका ध्यान दिलाना चाहता/चाहती हूँ:',
+        closingAsk: 'कृपया आवश्यक कार्रवाई करें और शिकायत संदर्भ संख्या साझा करें।',
+      };
+    }
+    if (tone === 'polite-urgent') {
+      return {
+        opening: 'जन-सुरक्षा व असुविधा को देखते हुए मैं विनम्रतापूर्वक इस समस्या पर शीघ्र ध्यान देने का अनुरोध करता/करती हूँ:',
+        closingAsk: 'कृपया प्राथमिकता के आधार पर निरीक्षण कर समाधान करें और संदर्भ संख्या प्रदान करें।',
+      };
+    }
+    if (tone === 'simple') {
+      return {
+        opening: 'मेरे इलाके में नीचे दी गई समस्या आ रही है और मदद चाहिए:',
+        closingAsk: 'कृपया इसे देखकर ठीक करवाएं और स्टेटस नंबर बताएं।',
+      };
+    }
+    return {
+      opening: 'मैं एक नागरिक/निवासी के रूप में निम्नलिखित स्थानीय समस्या की ओर आपका ध्यान आकर्षित करना चाहता/चाहती हूँ:',
+      closingAsk: 'कृपया स्थल का निरीक्षण कर आवश्यक कार्रवाई करें और स्थिति ट्रैक करने हेतु शिकायत संदर्भ संख्या प्रदान करें।',
+    };
+  }
+
+  // English
+  if (tone === 'concise') {
+    return {
+      opening: 'I am reporting the following civic issue for your review:',
+      closingAsk: 'Please take appropriate action and share a complaint reference number for tracking.',
+    };
+  }
+  if (tone === 'polite-urgent') {
+    return {
+      opening: 'Due to safety and daily inconvenience for residents/commuters, I respectfully request prompt attention to the following issue:',
+      closingAsk: 'I kindly request an early inspection and resolution, along with a reference number so I can follow up responsibly.',
+    };
+  }
+  if (tone === 'simple') {
+    return {
+      opening: 'I need help fixing the following problem in our area:',
+      closingAsk: 'Please check this and let me know the complaint number so I can track it.',
+    };
+  }
+  return {
+    opening: 'I am writing to bring the following civic issue to your attention for inspection and appropriate action:',
+    closingAsk: 'I kindly request that the concerned team inspect this location and undertake the necessary repair/resolution. Please also share a complaint reference number so that I may track the status of this grievance.',
+  };
+}
+
 export function generateDraft({
   documentType = 'complaint',
+  tone = 'formal',
   language = 'en',
   issueSummary = '',
   description = '',
@@ -29,6 +107,7 @@ export function generateDraft({
   const desc = clean(description);
   const attach = clean(attachmentNote);
   const notes = clean(additionalNotes);
+  const tLines = getToneLines(tone, language);
   const channelNote = clean(sourceUrl)
     ? `Reference official portal (verify before submitting): ${clean(sourceUrl)}`
     : 'Submit through the verified official municipal/department portal or office.';
@@ -36,7 +115,76 @@ export function generateDraft({
   let subject = '';
   let content = '';
 
-  if (language === 'bn') {
+  if (documentType === 'clarification-request') {
+    subject =
+      language === 'bn'
+        ? `স্পষ্টীকরণের অনুরোধ: ${summaryLine}`
+        : language === 'hi'
+          ? `स्पष्टीकरण हेतु अनुरोध: ${summaryLine}`
+          : `Request for Clarification: ${summaryLine}`;
+    content = [
+      `To,`,
+      `${dept}`,
+      ``,
+      `Subject: ${subject}`,
+      ``,
+      `Respected Sir/Madam,`,
+      ``,
+      `I am seeking official clarification regarding the following matter:`,
+      `${desc}`,
+      ``,
+      `Reference Details:`,
+      `- Location / Jurisdiction: ${loc}`,
+      `- Reference Date: ${dateText}`,
+      notes ? `- Additional Context: ${notes}` : '',
+      ``,
+      `Could you kindly clarify in writing:`,
+      `1. The exact department or wing responsible for this matter.`,
+      `2. The applicable official rule, form, or document requirement.`,
+      `3. The official channel and reference format for submitting or tracking a request.`,
+      ``,
+      `Thank you for your assistance.`,
+      ``,
+      `Sincerely,`,
+      `[YOUR FULL NAME]`,
+      `[PHONE NUMBER OR EMAIL]`,
+      `Date: [SUBMISSION DATE]`,
+      ``,
+      `---`,
+      `DRAFT ONLY — Replace every [PLACEHOLDER] before sending. ${channelNote}`,
+    ]
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n');
+  } else if (documentType === 'issue-summary') {
+    subject =
+      language === 'bn'
+        ? `সমস্যার কাঠামোগত সারসংক্ষেপ: ${summaryLine}`
+        : language === 'hi'
+          ? `समस्या का संरचित सारांश: ${summaryLine}`
+          : `Structured Issue Summary: ${summaryLine}`;
+    content = [
+      `CIVICLENS AI — STRUCTURED ISSUE SUMMARY (DRAFT)`,
+      `================================================`,
+      `Topic: ${summaryLine}`,
+      `Category: ${category}`,
+      `Location / Jurisdiction: ${loc}`,
+      `Date Observed / Mentioned: ${dateText}`,
+      `Likely Responsible Authority: ${dept}`,
+      ``,
+      `Problem / Question (User-Provided):`,
+      `${desc}`,
+      ``,
+      attach ? `Supporting Attachment Note: ${attach}` : `Supporting Attachment Note: [Optional — attach photo or notice]`,
+      notes ? `Additional Notes: ${notes}` : '',
+      ``,
+      `Recommended Next Step:`,
+      `Verify official instructions directly via ${clean(sourceUrl) || 'the responsible authority portal'}.`,
+      ``,
+      `Note: This summary organizes user-provided details only. It is NOT an official filing receipt.`,
+    ]
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n');
+  } else if (language === 'bn') {
     if (documentType === 'complaint') {
       subject = `অভিযোগ: ${summaryLine}`;
       content = [
@@ -48,7 +196,7 @@ export function generateDraft({
         ``,
         `মহাশয়/মহাশয়া,`,
         ``,
-        `আমি একজন স্থানীয় বাসিন্দা/নাগরিক হিসেবে নিম্নলিখিত নাগরিক সমস্যার বিষয়ে আপনার দৃষ্টি আকর্ষণ করছি:`,
+        tLines.opening,
         ``,
         `সমস্যার বিবরণ:`,
         `${desc}`,
@@ -60,7 +208,7 @@ export function generateDraft({
         notes ? `- অতিরিক্ত তথ্য: ${notes}` : '',
         ``,
         `অনুরোধ:`,
-        `অনুগ্রহ করে বিষয়টি পরিদর্শন করে প্রয়োজনীয় ব্যবস্থা গ্রহণ করুন এবং ভবিষ্যতে অবস্থা জানার জন্য একটি অভিযোগ নম্বর (Complaint Reference Number) প্রদান করুন।`,
+        tLines.closingAsk,
         ``,
         `বিনীত,`,
         `[আপনার পুরো নাম]`,
@@ -69,10 +217,9 @@ export function generateDraft({
         `তারিখ: [জমা দেওয়ার তারিখ]`,
         ``,
         `---`,
-        `নোট: CivicLens AI স্বয়ংক্রিয়ভাবে এই অভিযোগ জমা দেয়নি। জমা দেওয়ার আগে সকল [PLACEHOLDER] তথ্য পূরণ করুন।`,
+        `নোট: CivicLens AI স্বয়ংক্রিয়ভাবে এই অভিযোগ জমা দেয়নি। জমা দেওয়ার আগে সকল [PLACEHOLDER] পূরণ করুন।`,
         channelNote,
       ]
-        .filter((line) => line !== undefined)
         .join('\n')
         .replace(/\n{3,}/g, '\n\n');
     } else if (documentType === 'application-letter') {
@@ -161,7 +308,7 @@ export function generateDraft({
         ``,
         `महोदय/महोदया,`,
         ``,
-        `मैं एक नागरिक/निवासी के रूप में निम्नलिखित स्थानीय समस्या की ओर आपका ध्यान आकर्षित करना चाहता/चाहती हूँ:`,
+        tLines.opening,
         ``,
         `समस्या का विवरण:`,
         `${desc}`,
@@ -173,7 +320,7 @@ export function generateDraft({
         notes ? `- अतिरिक्त विवरण: ${notes}` : '',
         ``,
         `अनुरोध:`,
-        `कृपया स्थल का निरीक्षण कर आवश्यक कार्रवाई करें और स्थिति ट्रैक करने हेतु शिकायत संदर्भ संख्या (Complaint Reference Number) प्रदान करें।`,
+        tLines.closingAsk,
         ``,
         `भवदीय,`,
         `[आपका पूरा नाम]`,
@@ -182,7 +329,7 @@ export function generateDraft({
         `तिथि: [जमा करने की तिथि]`,
         ``,
         `---`,
-        `नोट: CivicLens AI ने यह शिकायत स्वतः जमा नहीं की है। भेजने से पहले सभी [PLACEHOLDER] रिक्त स्थान स्वयं भरें।`,
+        `नोट: CivicLens AI ने यह शिकायत स्वतः जमा नहीं की है। भेजने से पहले सभी [PLACEHOLDER] भरें।`,
         channelNote,
       ]
         .join('\n')
@@ -274,7 +421,7 @@ export function generateDraft({
         ``,
         `Respected Sir/Madam,`,
         ``,
-        `I am writing to bring the following civic issue to your attention for inspection and appropriate action:`,
+        tLines.opening,
         ``,
         `Description of the Issue:`,
         `${desc}`,
@@ -289,7 +436,7 @@ export function generateDraft({
         notes ? `- Additional Notes: ${notes}` : '',
         ``,
         `Requested Action:`,
-        `I kindly request that the concerned team inspect this location and undertake the necessary repair/resolution. Please also share a complaint reference number so that I may track the status of this grievance.`,
+        tLines.closingAsk,
         ``,
         `Thank you for your time and assistance.`,
         ``,
@@ -324,7 +471,9 @@ export function generateDraft({
         `- Address / District: ${loc}`,
         `- Contact Number: [PHONE NUMBER]`,
         `- Date: ${dateText}`,
-        attach ? `- Enclosed Documents: ${attach}` : `- Enclosed Documents: [LIST ONLY DOCUMENTS REQUIRED BY THE OFFICIAL PORTAL]`,
+        attach
+          ? `- Enclosed Documents: ${attach}`
+          : `- Enclosed Documents: [LIST ONLY DOCUMENTS REQUIRED BY THE OFFICIAL PORTAL]`,
         notes ? `- Additional Notes: ${notes}` : '',
         ``,
         `I request guidance on any additional formalities required to complete this application.`,
@@ -396,10 +545,11 @@ export function generateDraft({
 
   return {
     documentType,
+    tone,
     language,
     subject,
     content,
-    placeholdersDetected: (content.match(/\[[A-Z0-9 _—-]+\]/g) || []).filter(
+    placeholdersDetected: (content.match(/\[[^\[\]\n]{3,60}\]/g) || []).filter(
       (v, i, arr) => arr.indexOf(v) === i
     ),
     createdAt: new Date().toISOString(),

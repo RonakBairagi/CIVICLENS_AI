@@ -283,4 +283,72 @@ describe('CivicLens AI API End-to-End Tests', () => {
     const missingRoute = await fetch(`${baseUrl}/api/does-not-exist`);
     assert.equal(missingRoute.status, 404);
   });
+
+  it('Scenario 12: Context-aware follow-up chat works cleanly in fallback mode', async () => {
+    const { status, data } = await postJson('/api/civic/chat', {
+      question: 'What reference number should I keep?',
+      language: 'en',
+      issueContext: {
+        description: 'Potholes near Gariahat',
+        category: 'roads',
+        location: 'Gariahat, Kolkata',
+        sourceIds: ['kmc-grievance'],
+      },
+      history: [],
+    });
+    assert.equal(status, 200);
+    assert.equal(data.reply.engineMode, 'local-rules');
+    assert.ok(data.reply.citedSources.some((s) => s.id === 'kmc-grievance'));
+  });
+
+  it('Scenario 13: Optional live Tavily search reports unconfigured honestly', async () => {
+    const res = await fetch(`${baseUrl}/api/civic/search-live?q=KMC+road+complaint`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.available, false);
+    assert.equal(body.results.length, 0);
+  });
+
+  it('Scenario 14: New draft types and tones preserve facts and placeholders', async () => {
+    const cl = await postJson('/api/civic/draft', {
+      documentType: 'clarification-request',
+      tone: 'polite-urgent',
+      language: 'en',
+      issueSummary: 'Ward responsibility check',
+      description: 'Need confirmation on whether this lane falls under NDITA or BMC.',
+      location: 'Salt Lake, Kolkata',
+    });
+    assert.equal(cl.status, 200);
+    assert.match(cl.data.draft.content, /Request for Clarification/);
+    assert.match(cl.data.draft.content, /\[YOUR FULL NAME\]/);
+
+    const sm = await postJson('/api/civic/draft', {
+      documentType: 'issue-summary',
+      tone: 'concise',
+      language: 'en',
+      issueSummary: 'Broken drain slab',
+      description: 'Open drain slab near crossing posing pedestrian risk.',
+      location: 'Kolkata',
+    });
+    assert.equal(sm.status, 200);
+    assert.match(sm.data.draft.content, /STRUCTURED ISSUE SUMMARY/);
+  });
+
+  it('Scenario 15: TXT notice extractor identifies dates, actions, and civic terms', async () => {
+    const form = new FormData();
+    const noticeText =
+      'Notice Date: 22 Dec 2026\nSubmit your mutation application form with Khatian copy before 31/12/2026.\nBring photo proof to the Ward office.';
+    form.append('file', new Blob([noticeText], { type: 'text/plain' }), 'ward-notice.txt');
+    form.append('language', 'en');
+
+    const res = await fetch(`${baseUrl}/api/civic/explain-doc`, {
+      method: 'POST',
+      body: form,
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(body.result.importantDates.length >= 1);
+    assert.ok(body.result.requiredActions.length >= 1);
+    assert.ok(body.result.difficultTermsExplained.length >= 1);
+  });
 });

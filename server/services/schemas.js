@@ -16,10 +16,14 @@ export const ALLOWED_LANGUAGES = ['en', 'hi', 'bn'];
 
 export const ALLOWED_DOC_TYPES = [
   'complaint',
-  'application-letter',
   'enquiry',
+  'application-letter',
+  'clarification-request',
+  'issue-summary',
   'action-checklist',
 ];
+
+export const ALLOWED_TONES = ['formal', 'concise', 'polite-urgent', 'simple'];
 
 export const ALLOWED_REPORT_STATUSES = [
   'draft',
@@ -42,8 +46,38 @@ export const AnalyzeRequestSchema = z.object({
   attachmentSummary: z.string().trim().max(1500).optional().default(''),
 });
 
+export const ChatRequestSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(2, 'Please enter a follow-up question.')
+    .max(1200, 'Follow-up question must be 1200 characters or fewer.'),
+  language: z.enum(ALLOWED_LANGUAGES).optional().default('en'),
+  issueContext: z
+    .object({
+      description: z.string().max(2000).optional().default(''),
+      category: z.string().max(80).optional().default('general'),
+      location: z.string().max(240).optional().default(''),
+      summary: z.string().max(800).optional().default(''),
+      likelyDepartment: z.string().max(250).optional().default(''),
+      sourceIds: z.array(z.string().max(80)).max(6).optional().default([]),
+    })
+    .optional(),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(1500),
+      })
+    )
+    .max(10)
+    .optional()
+    .default([]),
+});
+
 export const DraftRequestSchema = z.object({
   documentType: z.enum(ALLOWED_DOC_TYPES).default('complaint'),
+  tone: z.enum(ALLOWED_TONES).optional().default('formal'),
   language: z.enum(ALLOWED_LANGUAGES).optional().default('en'),
   issueSummary: z.string().trim().min(5).max(1000),
   description: z.string().trim().min(5).max(3000),
@@ -59,7 +93,9 @@ export const DraftRequestSchema = z.object({
 export const CreateReportSchema = z.object({
   title: z.string().trim().min(3).max(180),
   category: z.string().trim().min(2).max(60),
-  intent: z.enum(['civic_complaint', 'service_navigation', 'scheme_discovery', 'general_info']).default('civic_complaint'),
+  intent: z
+    .enum(['civic_complaint', 'service_navigation', 'scheme_discovery', 'general_info'])
+    .default('civic_complaint'),
   description: z.string().trim().min(5).max(3000),
   location: z.string().trim().max(240).optional().default(''),
   language: z.enum(ALLOWED_LANGUAGES).optional().default('en'),
@@ -70,6 +106,7 @@ export const CreateReportSchema = z.object({
   generatedDraft: z
     .object({
       documentType: z.enum(ALLOWED_DOC_TYPES),
+      tone: z.enum(ALLOWED_TONES).optional(),
       subject: z.string().max(300),
       content: z.string().max(8000),
       createdAt: z.string().optional(),
@@ -92,6 +129,7 @@ export const UpdateReportSchema = z.object({
   generatedDraft: z
     .object({
       documentType: z.enum(ALLOWED_DOC_TYPES),
+      tone: z.enum(ALLOWED_TONES).optional(),
       subject: z.string().max(300),
       content: z.string().max(8000),
       updatedAt: z.string().optional(),
@@ -99,10 +137,6 @@ export const UpdateReportSchema = z.object({
     .optional(),
 });
 
-/**
- * Strict schema for AI-generated civic analysis responses.
- * We validate every LLM output against this schema before displaying it.
- */
 export const StructuredAnalysisOutputSchema = z.object({
   mainConcern: z.string().min(3).max(300),
   detectedCategory: z.enum([
@@ -141,10 +175,24 @@ export const StructuredAnalysisOutputSchema = z.object({
 
 export const DocumentAnalysisOutputSchema = z.object({
   detectedType: z.string().min(2).max(160),
+  mainPurpose: z.string().min(3).max(400).optional().default(''),
   summary: z.string().min(5).max(1000),
   visiblyPresentFacts: z.array(z.string().max(400)).max(12),
-  inferredGuidance: z.array(z.string().max(400)).max(8),
+  importantDates: z.array(z.string().max(200)).max(10).optional().default([]),
+  requiredActions: z.array(z.string().max(300)).max(10).optional().default([]),
   requiredDocumentsMentioned: z.array(z.string().max(300)).max(10),
+  difficultTermsExplained: z
+    .array(
+      z.object({
+        term: z.string().max(100),
+        meaning: z.string().max(300),
+      })
+    )
+    .max(8)
+    .optional()
+    .default([]),
+  importantConditions: z.array(z.string().max(300)).max(8).optional().default([]),
+  inferredGuidance: z.array(z.string().max(400)).max(8),
   missingOrUnclearDetails: z.array(z.string().max(300)).max(8),
   recommendedCategory: z.enum([
     'roads',

@@ -21,9 +21,13 @@ export type CivicIntent =
 
 export type DocumentType =
   | 'complaint'
-  | 'application-letter'
   | 'enquiry'
+  | 'application-letter'
+  | 'clarification-request'
+  | 'issue-summary'
   | 'action-checklist';
+
+export type DraftTone = 'formal' | 'concise' | 'polite-urgent' | 'simple';
 
 export type ReportStatus =
   | 'draft'
@@ -58,6 +62,16 @@ export interface CivicSource {
   scopeWarning?: string | null;
 }
 
+export interface LiveWebResult {
+  id: string;
+  title: string;
+  url: string;
+  snippet: string;
+  domain: string;
+  sourceOrigin: string;
+  retrievedAt: string;
+}
+
 export interface ActionReadinessCriterion {
   id: string;
   label: string;
@@ -80,6 +94,7 @@ export interface CivicAnalysisResult {
   engineMode: 'gemini-live' | 'local-rules' | 'manual';
   engineLabel: string;
   engineNotice: string;
+  cachedResponse?: boolean;
   fallbackUsed?: boolean;
   fallbackReason?: string;
   upstreamErrorType?: string;
@@ -98,12 +113,28 @@ export interface CivicAnalysisResult {
   limitations: string[];
   citedSourceIds: string[];
   verifiedSources: CivicSource[];
+  liveWebResults?: LiveWebResult[];
+  liveWebStatus?: 'active' | 'error' | 'unconfigured';
   nextRecommendedAction: string;
   needsClarification: boolean;
   clarifyingQuestions: string[];
   actionReadiness: ActionReadiness;
   aiDisclaimer: string;
   generatedAt: string;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  engineMode?: 'gemini-live' | 'local-rules';
+  engineLabel?: string;
+  citedSources?: Array<{
+    id: string;
+    title: string;
+    url: string;
+    issuingOrganization: string;
+  }>;
+  createdAt: string;
 }
 
 export interface DocumentAnalysisResult {
@@ -113,10 +144,15 @@ export interface DocumentAnalysisResult {
   mimeType: string;
   sizeBytes: number;
   detectedType: string;
+  mainPurpose?: string;
   summary: string;
   visiblyPresentFacts: string[];
-  inferredGuidance: string[];
+  importantDates?: string[];
+  requiredActions?: string[];
   requiredDocumentsMentioned: string[];
+  difficultTermsExplained?: Array<{ term: string; meaning: string }>;
+  importantConditions?: string[];
+  inferredGuidance: string[];
   missingOrUnclearDetails: string[];
   recommendedCategory: ConcreteCategory;
   suggestedUserPrompt: string;
@@ -126,6 +162,7 @@ export interface DocumentAnalysisResult {
 
 export interface GeneratedDraft {
   documentType: DocumentType;
+  tone?: DraftTone;
   language?: Language;
   subject: string;
   content: string;
@@ -168,7 +205,16 @@ export interface HealthResponse {
     model: string | null;
     mode: 'gemini-live' | 'local-rules';
     visionSupported: boolean;
+    chatSupported?: boolean;
     fallbackAvailable: boolean;
+  };
+  search?: {
+    liveWebConfigured: boolean;
+    provider: string;
+  };
+  maps?: {
+    provider: string;
+    apiKeyRequired: boolean;
   };
   sources: {
     count: number;
