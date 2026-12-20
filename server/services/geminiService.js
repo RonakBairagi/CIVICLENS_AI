@@ -5,7 +5,7 @@ import {
 } from './schemas.js';
 import { computeActionReadiness } from './localAnalyzer.js';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 50;
 const MAX_RETRIES = 1;
@@ -165,7 +165,7 @@ async function callGemini({ parts, systemInstruction, temperature = 0.2, jsonMod
       if (response.status === 404) {
         throw new GeminiServiceError(
           'invalid_model',
-          `Configured Gemini model "${model}" was not found (HTTP 404). Set GEMINI_MODEL to a supported model such as gemini-2.5-flash.`,
+          `Configured Gemini model "${model}" was not found (HTTP 404). Set GEMINI_MODEL to a supported model such as gemini-3.5-flash-lite.`,
           404
         );
       }

@@ -197,12 +197,17 @@ export interface CivicReport {
   updatedAt: string;
 }
 
+export type ServiceHealthState = 'ready' | 'configured' | 'not_configured' | 'error' | 'fallback';
+
 export interface HealthResponse {
   ok: boolean;
   service: string;
+  probed?: boolean;
   timestamp: string;
   ai: {
     geminiConfigured: boolean;
+    status?: ServiceHealthState;
+    message?: string;
     model: string | null;
     mode: 'gemini-live' | 'local-rules';
     visionSupported: boolean;
@@ -211,11 +216,14 @@ export interface HealthResponse {
   };
   search?: {
     liveWebConfigured: boolean;
+    status?: ServiceHealthState;
+    message?: string;
     provider: string;
     envVarDetected?: string | null;
   };
   maps?: {
     provider: string;
+    status?: ServiceHealthState;
     apiKeyRequired: boolean;
   };
   sources: {

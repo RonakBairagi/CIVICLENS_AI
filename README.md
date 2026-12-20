@@ -50,7 +50,7 @@ Screenshots are not yet committed to the repository. Once added under `docs/scre
 | **Validation** | Zod v4 (strict request and structured AI output schemas) |
 | **Edge Backend (Production)** | Cloudflare Pages Functions (`functions/api/[[path]].js`) |
 | **Local / Node Backend** | Express 5 + Multer v2 (memory-only uploads) |
-| **AI Provider (Optional)** | Google Gemini REST API (`gemini-2.5-flash` — text, chat, vision, PDF) |
+| **AI Provider (Optional)** | Google Gemini REST API (`gemini-3.5-flash-lite` — text, chat, vision, PDF) |
 | **Live Web Search (Optional)** | Tavily Search API (filtered to official Indian government domains) |
 | **Testing** | Node.js built-in test runner (`node --test`) |
 
@@ -185,7 +185,7 @@ See [.env.example](.env.example) for the safe template. All AI/search keys are *
 | Variable | Type | Required | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | **Secret** | Optional | Enables live Gemini analysis (`x-goog-api-key` header), follow-up chat, Vision AI, and PDF/notice explanation. |
-| `GEMINI_MODEL` | Text | Optional | Valid Gemini REST API model ID. Defaults to `gemini-2.5-flash`. |
+| `GEMINI_MODEL` | Text | Optional | Valid Gemini REST API model ID. Defaults to `gemini-3.5-flash-lite` (note: `gemini-2.5-flash` returns HTTP `404` for new users). |
 | `TAVILY_API_KEY` / `SEARCH_API_KEY` | **Secret** | Optional | Enables live official-domain web search via [Tavily](https://tavily.com) (`Authorization: Bearer` header). Either name is accepted. |
 | `VITE_FIREBASE_API_KEY` | Public (build) | Optional | Firebase Web App API key for Google sign-in. |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Public (build) | Optional | Firebase Auth domain (e.g., `your-project.firebaseapp.com`). |
@@ -237,7 +237,7 @@ This repository includes **`wrangler.jsonc`**, **`worker.js`**, **`functions/api
 Go to **Workers & Pages → your CivicLens AI project → Settings → Variables and Secrets**:
 
 1. Add **`GEMINI_API_KEY`** as an **Encrypted Secret**.
-2. Add **`GEMINI_MODEL`** as a **Text** variable set to `gemini-2.5-flash`.
+2. Add **`GEMINI_MODEL`** as a **Text** variable set to `gemini-3.5-flash-lite`.
 3. Optionally add **`SEARCH_API_KEY`** as an **Encrypted Secret** (Tavily).
 4. **Trigger a new deployment** (pushing to `main` automatically starts a build when GitHub integration is connected).
 

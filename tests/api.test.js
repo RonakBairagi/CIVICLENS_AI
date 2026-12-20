@@ -13,6 +13,8 @@ before(async () => {
   tempDbPath = path.join(os.tmpdir(), `civiclens-test-${Date.now()}.json`);
   process.env.REPORTS_DB_PATH = tempDbPath;
   delete process.env.GEMINI_API_KEY; // Explicitly verify offline/no-key mode
+  delete process.env.TAVILY_API_KEY;
+  delete process.env.SEARCH_API_KEY;
 
   const app = createApp();
   await new Promise((resolve) => {
@@ -51,7 +53,9 @@ describe('CivicLens AI API End-to-End Tests', () => {
     assert.equal(body.ai.mode, 'local-rules');
     assert.equal(body.sources.count, 17);
     assert.equal(body.sources.isComprehensive, false);
-    assert.equal(JSON.stringify(body).includes('GEMINI_API_KEY'), false);
+    assert.equal(body.ai.status, 'not_configured');
+    assert.equal('apiKey' in body.ai, false);
+    assert.equal('apiKey' in body.search, false);
   });
 
   it('Scenario 1: Clear Kolkata road issue routes to KMC Grievance', async () => {

@@ -38,6 +38,7 @@ import {
   searchOfficialWeb,
 } from '../../server/services/webSearchService.js';
 import { runCivicResearch } from '../../server/services/researchWorkflow.js';
+import { buildHealthReport } from '../../server/services/healthProbe.js';
 import { generateDraft } from '../../server/services/draftGenerator.js';
 import { extractBasicTextInsights } from '../../server/services/textExtractor.js';
 
@@ -86,38 +87,14 @@ export async function onRequest(context) {
 
   // --- GET /api/health ---
   if (method === 'GET' && subPath === 'health') {
-    const geminiReady = isGeminiConfigured(env);
-    const searchStatus = getSearchEnvStatus(env);
-    return jsonResponse({
-      ok: true,
+    const probe = url.searchParams.get('probe') === 'true' || url.searchParams.get('probe') === '1';
+    const report = await buildHealthReport({
+      env,
+      probe,
       service: 'CivicLens AI API (Cloudflare Worker / Pages Function)',
-      timestamp: new Date().toISOString(),
-      ai: {
-        geminiConfigured: geminiReady,
-        model: geminiReady ? getGeminiModelName(env) : null,
-        mode: geminiReady ? 'gemini-live' : 'local-rules',
-        visionSupported: geminiReady,
-        chatSupported: geminiReady,
-        fallbackAvailable: true,
-      },
-      search: {
-        liveWebConfigured: searchStatus.configured,
-        provider: 'tavily',
-        envVarDetected: searchStatus.envVarName,
-      },
-      maps: {
-        provider: 'openstreetmap-leaflet',
-        apiKeyRequired: false,
-      },
-      sources: {
-        count: CIVIC_SOURCES.length,
-        ...REGISTRY_METADATA,
-      },
-      persistence: {
-        mode: 'browser-local-storage',
-        cloudSynced: false,
-      },
+      persistenceMode: 'browser-local-storage',
     });
+    return jsonResponse(report);
   }
 
   // --- GET /api/civic/sources ---

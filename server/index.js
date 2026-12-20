@@ -32,6 +32,7 @@ import {
   searchOfficialWeb,
 } from './services/webSearchService.js';
 import { runCivicResearch } from './services/researchWorkflow.js';
+import { buildHealthReport } from './services/healthProbe.js';
 import { generateDraft } from './services/draftGenerator.js';
 import { extractBasicTextInsights } from './services/textExtractor.js';
 import {
@@ -99,39 +100,14 @@ export function createApp() {
   app.use(express.json({ limit: '512kb' }));
 
   // --- Health & Capability Status (never exposes secrets) ---
-  app.get('/api/health', (_req, res) => {
-    const geminiReady = isGeminiConfigured();
-    const searchStatus = getSearchEnvStatus();
-    res.json({
-      ok: true,
+  app.get('/api/health', async (req, res) => {
+    const probe = req.query.probe === 'true' || req.query.probe === '1';
+    const report = await buildHealthReport({
+      probe,
       service: 'CivicLens AI API',
-      timestamp: new Date().toISOString(),
-      ai: {
-        geminiConfigured: geminiReady,
-        model: geminiReady ? getGeminiModelName() : null,
-        mode: geminiReady ? 'gemini-live' : 'local-rules',
-        visionSupported: geminiReady,
-        chatSupported: geminiReady,
-        fallbackAvailable: true,
-      },
-      search: {
-        liveWebConfigured: searchStatus.configured,
-        provider: 'tavily',
-        envVarDetected: searchStatus.envVarName,
-      },
-      maps: {
-        provider: 'openstreetmap-leaflet',
-        apiKeyRequired: false,
-      },
-      sources: {
-        count: CIVIC_SOURCES.length,
-        ...REGISTRY_METADATA,
-      },
-      persistence: {
-        mode: 'server-local-json',
-        cloudSynced: false,
-      },
+      persistenceMode: 'server-local-json',
     });
+    res.json(report);
   });
 
   // --- Curated Official Source Retrieval ---

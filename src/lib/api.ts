@@ -90,8 +90,9 @@ async function requestJson<T>(
   }
 }
 
-export async function fetchHealth(): Promise<HealthResponse> {
-  const data = await requestJson<HealthResponse>('/api/health', {}, 6000);
+export async function fetchHealth(probe = false): Promise<HealthResponse> {
+  const url = probe ? '/api/health?probe=true' : '/api/health';
+  const data = await requestJson<HealthResponse>(url, {}, probe ? 20000 : 6000);
   if (!data || typeof data !== 'object' || !data.ai || !data.sources) {
     throw new Error('Invalid health payload received from API.');
   }

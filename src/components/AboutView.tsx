@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
   Globe,
+  Loader2,
   Lock,
   Moon,
+  RefreshCw,
   Scale,
   ShieldCheck,
   Sparkles,
@@ -13,7 +16,8 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import type { HealthResponse, Language } from '../types';
+import { fetchHealth } from '../lib/api';
+import type { HealthResponse, Language, ServiceHealthState } from '../types';
 
 interface AboutViewProps {
   health: HealthResponse | null;
@@ -32,37 +36,94 @@ export function AboutView({
 }: AboutViewProps) {
   const { theme, setTheme } = useTheme();
   const { user, configured: firebaseReady, signInWithGoogle, signOut, error: authError } = useAuth();
+  const [liveHealth, setLiveHealth] = useState<HealthResponse | null>(health);
+  const [probing, setProbing] = useState(false);
+  const [probeError, setProbeError] = useState('');
 
-  const integrations = [
+  const activeHealth = liveHealth ?? health;
+
+  const handleProbe = async () => {
+    setProbing(true);
+    setProbeError('');
+    try {
+      const fresh = await fetchHealth(true);
+      setLiveHealth(fresh);
+    } catch (err) {
+      setProbeError(err instanceof Error ? err.message : 'Unable to run live health check.');
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  const badgeMeta: Record<ServiceHealthState, { label: string; className: string }> = {
+    ready: { label: 'Ready', className: 'bg-emerald-100 text-emerald-800' },
+    configured: { label: 'Configured', className: 'bg-blue-50 text-blue-800 border border-blue-200' },
+    not_configured: { label: 'Not configured', className: 'bg-slate-100 text-slate-700' },
+    fallback: { label: 'Fallback', className: 'bg-amber-100 text-amber-900' },
+    error: { label: 'Error / Degraded', className: 'bg-red-50 text-red-800 border border-red-200' },
+  };
+
+  const aiState: ServiceHealthState = activeHealth?.ai?.status
+    ? activeHealth.ai.status
+    : activeHealth?.ai?.geminiConfigured
+      ? 'configured'
+      : 'not_configured';
+
+  const searchState: ServiceHealthState = activeHealth?.search?.status
+    ? activeHealth.search.status
+    : activeHealth?.search?.liveWebConfigured
+      ? 'configured'
+      : 'not_configured';
+
+  const firebaseState: ServiceHealthState = authError
+    ? 'error'
+    : firebaseReady
+      ? user
+        ? 'ready'
+        : 'configured'
+      : 'not_configured';
+
+  const integrations: Array<{
+    name: string;
+    state: ServiceHealthState;
+    status: string;
+    envVar: string;
+  }> = [
     {
       name: 'Google Gemini (LLM, Vision & Chat)',
-      ready: Boolean(health?.ai?.geminiConfigured),
-      status: health?.ai?.geminiConfigured
-        ? `Connected (${health.ai.model})`
-        : 'Not configured — Local rule engine active',
-      envVar: 'GEMINI_API_KEY + GEMINI_MODEL',
+      state: aiState,
+      status:
+        activeHealth?.ai?.message ||
+        (activeHealth?.ai?.geminiConfigured
+          ? `Key configured (${activeHealth.ai.model}) — click Check Live Connections`
+          : 'GEMINI_API_KEY not set — local rule engine active'),
+      envVar: 'GEMINI_API_KEY + GEMINI_MODEL (gemini-3.5-flash-lite)',
     },
     {
       name: 'Tavily Official-Domain Web Search',
-      ready: Boolean(health?.search?.liveWebConfigured),
-      status: health?.search?.liveWebConfigured
-        ? `Connected via ${health.search.envVarDetected || 'server secret'} (official domains)`
-        : 'Not configured — Curated 17-portal registry active',
+      state: searchState,
+      status:
+        activeHealth?.search?.message ||
+        (activeHealth?.search?.liveWebConfigured
+          ? `Key detected (${activeHealth.search.envVarDetected || 'server secret'}) — click Check Live Connections`
+          : 'TAVILY_API_KEY / SEARCH_API_KEY not set — curated 17-portal registry active'),
       envVar: 'TAVILY_API_KEY or SEARCH_API_KEY',
     },
     {
       name: 'Firebase Google Authentication',
-      ready: firebaseReady,
-      status: firebaseReady
-        ? user
-          ? `Signed in as ${user.email || user.displayName}`
-          : 'Configured — Ready for Google sign-in'
-        : 'Not configured — Set VITE_FIREBASE_* build variables',
+      state: firebaseState,
+      status: authError
+        ? authError
+        : firebaseReady
+          ? user
+            ? `Signed in as ${user.email || user.displayName}`
+            : 'Configured — user is currently signed out'
+          : 'Not configured — set VITE_FIREBASE_* build variables',
       envVar: 'VITE_FIREBASE_API_KEY, AUTH_DOMAIN, PROJECT_ID, APP_ID',
     },
     {
       name: 'Interactive Civic Map (Leaflet + OSM)',
-      ready: true,
+      state: 'ready',
       status: 'Active (OpenStreetMap, zero API key required)',
       envVar: 'None required',
     },
@@ -211,33 +272,51 @@ export function AboutView({
 
       {/* Integration Status Grid */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Cpu className="h-5 w-5 text-[#0d6e66]" />
-          <h2 className="text-xl font-bold text-[#0c2340]">Live Integration Status</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="h-5 w-5 text-[#0d6e66]" />
+            <h2 className="text-xl font-bold text-[#0c2340]">Live Integration Status</h2>
+          </div>
+          <button
+            type="button"
+            onClick={handleProbe}
+            disabled={probing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0c2340] hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          >
+            {probing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            Check Live Connections
+          </button>
         </div>
 
+        {probeError && (
+          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            {probeError}
+          </p>
+        )}
+
         <div className="grid gap-3 md:grid-cols-2">
-          {integrations.map((intg) => (
-            <div
-              key={intg.name}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5 text-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#0c2340]">{intg.name}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                    intg.ready
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  {intg.ready ? 'Ready' : 'Fallback'}
-                </span>
+          {integrations.map((intg) => {
+            const meta = badgeMeta[intg.state] || badgeMeta.not_configured;
+            return (
+              <div
+                key={intg.name}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#0c2340]">{intg.name}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}>
+                    {meta.label}
+                  </span>
+                </div>
+                <div className="text-slate-600">{intg.status}</div>
+                <div className="font-mono text-[10px] text-slate-500">Env: {intg.envVar}</div>
               </div>
-              <div className="text-slate-600">{intg.status}</div>
-              <div className="font-mono text-[10px] text-slate-500">Env: {intg.envVar}</div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -257,7 +336,7 @@ export function AboutView({
           </li>
           <li>
             Set <code className="font-mono bg-slate-100 px-1 rounded">GEMINI_API_KEY</code> and{' '}
-            <code className="font-mono bg-slate-100 px-1 rounded">GEMINI_MODEL=gemini-2.5-flash</code>{' '}
+            <code className="font-mono bg-slate-100 px-1 rounded">GEMINI_MODEL=gemini-3.5-flash-lite</code>{' '}
             (do NOT add a <code className="font-mono">VITE_</code> prefix).
           </li>
           <li>
