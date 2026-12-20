@@ -1,5 +1,6 @@
 /**
  * Optional Live Official-Domain Web Search Integration (Tavily API)
+ * Dual-compatible: works on both Node.js (Express) and Cloudflare Pages Functions.
  *
  * Strictly scoped to verified Indian / West Bengal government and municipal domains.
  * When SEARCH_API_KEY is absent, clearly reports `available: false` instead of
@@ -17,27 +18,39 @@ const OFFICIAL_DOMAINS = [
   'nic.in',
 ];
 
-export function isWebSearchConfigured() {
-  const key = (process.env.SEARCH_API_KEY || '').trim();
+function getEnvKey(env, name) {
+  if (env && typeof env[name] === 'string') return env[name].trim();
+  if (typeof process !== 'undefined' && process.env && typeof process.env[name] === 'string') {
+    return process.env[name].trim();
+  }
+  return '';
+}
+
+export function isWebSearchConfigured(env) {
+  const key = getEnvKey(env, 'SEARCH_API_KEY');
   return key.length > 10 && !key.includes('YOUR_');
 }
 
-export async function searchOfficialWeb({ query = '', location = '', maxResults = 5 } = {}) {
-  if (!isWebSearchConfigured()) {
+export async function searchOfficialWeb({ query = '', location = '', maxResults = 5, env } = {}) {
+  if (!isWebSearchConfigured(env)) {
     return {
       available: false,
       results: [],
       message:
-        'Live official web search is not configured (set SEARCH_API_KEY in .env to enable Tavily official-domain search). Using curated verified source registry.',
+        'Live official web search is not configured (set SEARCH_API_KEY in server secrets to enable Tavily official-domain search). Using curated verified source registry.',
     };
   }
 
   const trimmed = String(query || '').trim();
   if (trimmed.length < 3) {
-    return { available: true, results: [], message: 'Enter at least 3 characters to search official websites.' };
+    return {
+      available: true,
+      results: [],
+      message: 'Enter at least 3 characters to search official websites.',
+    };
   }
 
-  const apiKey = process.env.SEARCH_API_KEY.trim();
+  const apiKey = getEnvKey(env, 'SEARCH_API_KEY');
   const fullQuery = location ? `${trimmed} ${location} official` : `${trimmed} official India`;
 
   try {
@@ -61,14 +74,11 @@ export async function searchOfficialWeb({ query = '', location = '', maxResults 
     const data = await response.json();
     const rawResults = Array.isArray(data?.results) ? data.results : [];
 
-    // Extra domain safety filter so only official domains appear
     const safeResults = rawResults
       .filter((item) => {
         try {
           const hostname = new URL(item.url).hostname.toLowerCase();
-          return OFFICIAL_DOMAINS.some(
-            (d) => hostname === d || hostname.endsWith(`.${d}`)
-          );
+          return OFFICIAL_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`));
         } catch {
           return false;
         }
@@ -92,7 +102,7 @@ export async function searchOfficialWeb({ query = '', location = '', maxResults 
           : undefined,
     };
   } catch (err) {
-    console.error('[CivicLens API] Live web search failed:', err.message);
+    console.error('[CivicLens API] Live web search failed:', err?.message || 'unknown');
     return {
       available: true,
       error: true,

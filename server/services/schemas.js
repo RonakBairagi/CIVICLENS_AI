@@ -112,7 +112,7 @@ export const CreateReportSchema = z.object({
       createdAt: z.string().optional(),
     })
     .optional(),
-  analysisSnapshot: z.record(z.any()).optional(),
+  analysisSnapshot: z.record(z.string(), z.any()).optional(),
   attachmentMeta: z
     .object({
       name: z.string().max(200),

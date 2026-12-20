@@ -10,6 +10,9 @@ build/
 .env
 .env.local
 .env.*.local
+.dev.vars
+.dev.vars.*
+.wrangler/
 
 # Runtime local report store (user data stays private on device)
 server/data/reports.json

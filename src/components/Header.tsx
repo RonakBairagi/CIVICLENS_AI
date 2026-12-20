@@ -113,12 +113,12 @@ export function Header({
 
         {/* Right Controls */}
         <div className="flex items-center gap-2">
-          {health && (
+          {health?.ai && (
             <button
               type="button"
               onClick={() => handleNav('settings')}
               className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
-                health.ai.geminiConfigured
+                health.ai?.geminiConfigured
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                   : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
               }`}
@@ -126,10 +126,10 @@ export function Header({
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  health.ai.geminiConfigured ? 'bg-emerald-600' : 'bg-amber-500'
+                  health.ai?.geminiConfigured ? 'bg-emerald-600' : 'bg-amber-500'
                 }`}
               />
-              {health.ai.geminiConfigured ? 'Live AI' : 'Local Mode'}
+              {health.ai?.geminiConfigured ? 'Live AI' : 'Local Mode'}
             </button>
           )}
 

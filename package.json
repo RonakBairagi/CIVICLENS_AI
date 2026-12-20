@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.js",
     "preview": "vite preview",
-    "test": "node --test tests/api.test.js",
+    "test": "node --test tests/api.test.js tests/edge.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -24,7 +24,7 @@
     "multer": "^2.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",

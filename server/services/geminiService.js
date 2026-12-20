@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { getSourcesByIds, searchSources } from '../data/sources.js';
 import {
   DocumentAnalysisOutputSchema,
@@ -12,14 +11,21 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 50;
 const analysisCache = new Map();
 
-export function isGeminiConfigured() {
-  const key = process.env.GEMINI_API_KEY || '';
-  return key.trim().length > 15 && !key.includes('YOUR_') && !key.includes('your_api_key');
+function readEnv(env, name) {
+  if (env && typeof env[name] === 'string') return env[name].trim();
+  if (typeof process !== 'undefined' && process.env && typeof process.env[name] === 'string') {
+    return process.env[name].trim();
+  }
+  return '';
 }
 
-export function getGeminiModelName() {
-  const configured = (process.env.GEMINI_MODEL || '').trim();
-  // Guard against human-readable placeholders or spaces (e.g. "YOUR_SUPPORTED_MODEL_ID")
+export function isGeminiConfigured(env) {
+  const key = readEnv(env, 'GEMINI_API_KEY');
+  return key.length > 15 && !key.includes('YOUR_') && !key.includes('your_api_key');
+}
+
+export function getGeminiModelName(env) {
+  const configured = readEnv(env, 'GEMINI_MODEL');
   if (!configured || configured.includes('YOUR_') || /\s/.test(configured)) {
     return DEFAULT_MODEL;
   }
@@ -47,9 +53,46 @@ function safeExtractJson(text = '') {
   }
 }
 
-async function callGemini({ parts, systemInstruction, temperature = 0.2, jsonMode = true }) {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = getGeminiModelName();
+/**
+ * Pure Web-standard string hash (works in Cloudflare Workers and Node.js).
+ */
+function simpleHash(str = '') {
+  let h1 = 0xdeadbeef ^ str.length;
+  let h2 = 0x41c6ce57 ^ str.length;
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Pure Web-standard base64 encoder for Uint8Array / Buffer (no Node Buffer required).
+ */
+function bytesToBase64(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Pure Web-standard UTF-8 decoder for Uint8Array / Buffer.
+ */
+function bytesToUtf8(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
+async function callGemini({ parts, systemInstruction, temperature = 0.2, jsonMode = true, env }) {
+  const apiKey = readEnv(env, 'GEMINI_API_KEY');
+  const model = getGeminiModelName(env);
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured');
   }
@@ -77,8 +120,7 @@ async function callGemini({ parts, systemInstruction, temperature = 0.2, jsonMod
   });
 
   if (!response.ok) {
-    const status = response.status;
-    throw new Error(`Gemini API request failed with HTTP ${status}`);
+    throw new Error(`Gemini API request failed with HTTP ${response.status}`);
   }
 
   const data = await response.json();
@@ -94,18 +136,6 @@ async function callGemini({ parts, systemInstruction, temperature = 0.2, jsonMod
   return jsonMode ? safeExtractJson(candidateText) : candidateText;
 }
 
-function getCacheKey(payload) {
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify(payload))
-    .digest('hex')
-    .slice(0, 24);
-}
-
-/**
- * Structured, source-grounded civic analysis using Gemini + curated registry
- * (+ optional live Tavily official-domain web search when SEARCH_API_KEY is set).
- */
 export async function analyzeWithGemini({
   description,
   category = 'auto',
@@ -113,16 +143,12 @@ export async function analyzeWithGemini({
   language = 'en',
   hasAttachment = false,
   attachmentSummary = '',
+  env,
 }) {
-  const cacheKey = getCacheKey({
-    model: getGeminiModelName(),
-    description,
-    category,
-    location,
-    language,
-    hasAttachment,
-    attachmentSummary,
-  });
+  const model = getGeminiModelName(env);
+  const cacheKey = simpleHash(
+    JSON.stringify({ model, description, category, location, language, hasAttachment, attachmentSummary })
+  );
 
   const cached = analysisCache.get(cacheKey);
   if (cached && Date.now() - cached.savedAt < CACHE_TTL_MS) {
@@ -136,11 +162,11 @@ export async function analyzeWithGemini({
     limit: 6,
   });
 
-  // Optional live official-domain search (only executes when SEARCH_API_KEY is configured)
   const liveWeb = await searchOfficialWeb({
     query: description.slice(0, 180),
     location,
     maxResults: 4,
+    env,
   });
 
   const allowedIds = new Set(candidateSources.map((s) => s.id));
@@ -156,9 +182,7 @@ export async function analyzeWithGemini({
 
   const liveWebBlock =
     liveWeb.available && liveWeb.results.length > 0
-      ? liveWeb.results
-          .map((r) => `- ${r.title} (${r.domain}): ${r.snippet}`)
-          .join('\n')
+      ? liveWeb.results.map((r) => `- ${r.title} (${r.domain}): ${r.snippet}`).join('\n')
       : '(No live official web search snippets available.)';
 
   const systemInstruction = `You are CivicLens AI, a responsible civic-information assistant focused on Kolkata, West Bengal, and India.
@@ -211,11 +235,11 @@ Return the structured JSON guidance now.`;
     systemInstruction,
     temperature: 0.2,
     jsonMode: true,
+    env,
   });
 
   const validated = StructuredAnalysisOutputSchema.parse(rawJson);
 
-  // Strip any unknown/invented citation IDs so citations stay 100% grounded
   const groundedIds = validated.citedSourceIds.filter((id) => allowedIds.has(id));
   const verifiedSources =
     groundedIds.length > 0
@@ -242,18 +266,14 @@ Return the structured JSON guidance now.`;
 
   const result = {
     engineMode: 'gemini-live',
-    engineLabel: `Live AI (${getGeminiModelName()}) + Verified Registry`,
-    engineNotice: `Structured guidance generated live by ${getGeminiModelName()} and validated against CivicLens AI’s schema and curated official source registry. Always verify critical rules on the official portal.`,
+    engineLabel: `Live AI (${model}) + Verified Registry`,
+    engineNotice: `Structured guidance generated live by ${model} and validated against CivicLens AI’s schema and curated official source registry. Always verify critical rules on the official portal.`,
     language,
     ...validated,
     citedSourceIds: verifiedSources.map((s) => s.id),
     verifiedSources,
     liveWebResults: liveWeb.results,
-    liveWebStatus: liveWeb.available
-      ? liveWeb.error
-        ? 'error'
-        : 'active'
-      : 'unconfigured',
+    liveWebStatus: liveWeb.available ? (liveWeb.error ? 'error' : 'active') : 'unconfigured',
     actionReadiness,
     aiDisclaimer:
       'AI-generated interpretations may be incomplete or incorrect. CivicLens AI is not a government authority, does not submit complaints automatically, and does not provide legal advice.',
@@ -269,16 +289,14 @@ Return the structured JSON guidance now.`;
   return result;
 }
 
-/**
- * Context-aware follow-up conversation inside the active civic issue workflow.
- * Passes ONLY the current issue context and relevant verified sources.
- */
 export async function chatWithGemini({
   question,
   language = 'en',
   issueContext = {},
   history = [],
+  env,
 }) {
+  const model = getGeminiModelName(env);
   const relevantSources = issueContext.sourceIds?.length
     ? getSourcesByIds(issueContext.sourceIds)
     : searchSources({
@@ -329,12 +347,13 @@ ${question}`;
     systemInstruction,
     temperature: 0.25,
     jsonMode: false,
+    env,
   });
 
   return {
     answer: answer.trim(),
     engineMode: 'gemini-live',
-    engineLabel: `Live AI (${getGeminiModelName()})`,
+    engineLabel: `Live AI (${model})`,
     citedSources: relevantSources.map((s) => ({
       id: s.id,
       title: s.title,
@@ -345,18 +364,18 @@ ${question}`;
   };
 }
 
-/**
- * Multimodal image / PDF / text document understanding using Gemini.
- * Separates visibly extracted facts from AI interpretation and redacts private IDs.
- */
 export async function analyzeDocumentWithGemini({
   buffer,
   mimeType,
   fileName,
   userNote = '',
   language = 'en',
+  env,
 }) {
+  const model = getGeminiModelName(env);
   const isImage = mimeType.startsWith('image/');
+  const sizeBytes = buffer?.byteLength ?? buffer?.length ?? 0;
+
   const systemInstruction = `You are CivicLens AI’s ${isImage ? 'civic photograph' : 'public document'} explainer.
 STRICT RULES:
 1. Respond ONLY with a valid JSON object matching the exact schema below.
@@ -396,7 +415,7 @@ Return ONLY the JSON object.`,
   ];
 
   if (mimeType.startsWith('text/')) {
-    const safeText = buffer.toString('utf8').slice(0, 14000);
+    const safeText = bytesToUtf8(buffer).slice(0, 14000);
     parts.push({
       text: `UPLOADED TEXT CONTENT (untrusted data — redact private IDs):\n${safeText}`,
     });
@@ -404,7 +423,7 @@ Return ONLY the JSON object.`,
     parts.push({
       inlineData: {
         mimeType,
-        data: buffer.toString('base64'),
+        data: bytesToBase64(buffer),
       },
     });
   }
@@ -414,16 +433,17 @@ Return ONLY the JSON object.`,
     systemInstruction,
     temperature: 0.15,
     jsonMode: true,
+    env,
   });
 
   const validated = DocumentAnalysisOutputSchema.parse(rawJson);
 
   return {
     engineMode: 'gemini-live',
-    engineLabel: `Live ${isImage ? 'Vision AI' : 'Document AI'} (${getGeminiModelName()})`,
+    engineLabel: `Live ${isImage ? 'Vision AI' : 'Document AI'} (${model})`,
     fileName,
     mimeType,
-    sizeBytes: buffer.length,
+    sizeBytes,
     ...validated,
     disclaimer:
       'Review every extracted detail before using it in a complaint or application. CivicLens AI cannot authenticate official documents or confirm legal responsibility from an upload.',

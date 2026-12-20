@@ -28,8 +28,8 @@ export function AboutView({
   const integrations = [
     {
       name: 'Google Gemini (LLM, Vision & Chat)',
-      ready: Boolean(health?.ai.geminiConfigured),
-      status: health?.ai.geminiConfigured
+      ready: Boolean(health?.ai?.geminiConfigured),
+      status: health?.ai?.geminiConfigured
         ? `Connected (${health.ai.model})`
         : 'Not configured — Local rule engine active',
       envVar: 'GEMINI_API_KEY',

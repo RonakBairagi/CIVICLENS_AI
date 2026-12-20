@@ -134,13 +134,13 @@ export function LandingView({
             <div className="flex items-center justify-between py-2.5">
               <span className="text-slate-600">AI Engine</span>
               <span className="font-semibold text-[#0c2340]">
-                {health?.ai.geminiConfigured ? `Gemini (${health.ai.model})` : 'Local Rule Engine'}
+                {health?.ai?.geminiConfigured ? `Gemini (${health.ai.model})` : 'Local Rule Engine'}
               </span>
             </div>
             <div className="flex items-center justify-between py-2.5">
               <span className="text-slate-600">Verified Registry</span>
               <span className="font-semibold text-[#0c2340]">
-                {health?.sources.count ?? 17} Official Portals
+                {health?.sources?.count ?? 17} Official Portals
               </span>
             </div>
             <div className="flex items-center justify-between py-2.5">

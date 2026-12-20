@@ -95,9 +95,13 @@ export function ReportsView({ t, refreshTrigger, onStartNew }: ReportsViewProps)
 
   const handleCopyDraft = async (report: CivicReport) => {
     if (!report.generatedDraft?.content) return;
-    await navigator.clipboard.writeText(report.generatedDraft.content);
-    setCopiedId(report.id);
-    setTimeout(() => setCopiedId(null), 2000);
+    try {
+      await navigator.clipboard.writeText(report.generatedDraft.content);
+      setCopiedId(report.id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setError('Clipboard access was blocked by the browser. Please select and copy the draft manually.');
+    }
   };
 
   return (
